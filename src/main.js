@@ -452,7 +452,7 @@ function buildAppMenu() {
         label: "&Help",
         submenu: [
           { label: "Silo Documentation", click: () => shell.openExternal("https://siloserver.org/docs") },
-          { label: "Zephyr on GitHub", click: () => shell.openExternal("https://github.com/zymphad/silo-desktop") },
+          { label: "Zephyr on GitHub", click: () => shell.openExternal("https://github.com/zymphad/zephyr-desktop") },
           { type: "separator" },
           { label: "About Zephyr", click: showAbout },
         ],

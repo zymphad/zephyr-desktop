@@ -28,8 +28,8 @@
     </p>
   </description>
   <launchable type="desktop-id">io.github.zymphad.Zephyr.desktop</launchable>
-  <url type="homepage">https://github.com/zymphad/silo-desktop</url>
-  <url type="bugtracker">https://github.com/zymphad/silo-desktop/issues</url>
+  <url type="homepage">https://github.com/zymphad/zephyr-desktop</url>
+  <url type="bugtracker">https://github.com/zymphad/zephyr-desktop/issues</url>
   <categories>
     <category>AudioVideo</category>
     <category>Video</category>

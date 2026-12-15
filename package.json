@@ -7,7 +7,7 @@
   "author": "zymphad",
   "license": "MIT",
   "private": true,
-  "homepage": "https://github.com/zymphad/silo-desktop",
+  "homepage": "https://github.com/zymphad/zephyr-desktop",
   "scripts": {
     "start": "electron .",
     "check": "node --check src/main.js && node --check src/preload.js && node --check src/store.js && node --check src/connect/connect.js && node --check src/about/about.js",
@@ -41,6 +41,6 @@
   "desktopName": "io.github.zymphad.Zephyr.desktop",
   "repository": {
     "type": "git",
-    "url": "https://github.com/zymphad/silo-desktop.git"
+    "url": "https://github.com/zymphad/zephyr-desktop.git"
   }
 }

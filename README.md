@@ -46,8 +46,8 @@ The runtime (`org.freedesktop.Platform 25.08`) and Electron BaseApp come from Fl
 
 ```sh
 sudo pacman -S --needed nodejs npm flatpak flatpak-builder git
-git clone https://github.com/zymphad/silo-desktop.git
-cd silo-desktop
+git clone https://github.com/zymphad/zephyr-desktop.git
+cd zephyr-desktop
 ./flatpak/build.sh --install
 ```
 
