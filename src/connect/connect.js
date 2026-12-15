@@ -22,7 +22,7 @@ function showError(message) {
 
 function busy(on, label) {
   submit.disabled = on;
-  submit.querySelector("span").textContent = on ? label || "Connecting…" : "Connect to Silo";
+  submit.querySelector("span").textContent = on ? label || "Connecting…" : "Connect";
   for (const b of list.querySelectorAll("button")) b.disabled = on;
 }
 
@@ -88,7 +88,7 @@ form.addEventListener("submit", async (event) => {
   const params = new URLSearchParams(location.search);
   if (params.get("error")) showError(params.get("error"));
   if (!api) {
-    showError("Granary's bridge is unavailable. Please restart the app.");
+    showError("Zephyr's bridge is unavailable. Please restart the app.");
     return;
   }
   renderServers(await api.servers());

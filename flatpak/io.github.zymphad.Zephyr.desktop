@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=Granary
+Name=Zephyr
 GenericName=Media Player
 Comment=A Silo client: watch and listen to your Silo media server
-Exec=granary %U
-Icon=io.github.zymphad.Granary
+Exec=zephyr %U
+Icon=io.github.zymphad.Zephyr
 Terminal=false
 Categories=AudioVideo;Video;Audio;Player;TV;
-Keywords=granary;silo;media;movies;series;tv;music;audiobooks;podcasts;player;
+Keywords=zephyr;silo;media;movies;series;tv;music;audiobooks;podcasts;player;
 StartupNotify=true
-StartupWMClass=granary
+StartupWMClass=zephyr
 SingleMainWindow=true

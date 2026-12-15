@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   # Publishing a release on GitHub (e.g. tag v0.1.0) builds the Flatpak and
-  # attaches granary.flatpak to that release.
+  # attaches zephyr.flatpak to that release.
   release:
     types: [published]
   workflow_dispatch:
@@ -31,20 +31,20 @@ jobs:
 
       - name: Validate metadata
         run: |
-          desktop-file-validate flatpak/io.github.zymphad.Granary.desktop || true
-          appstreamcli validate --no-net --pedantic flatpak/io.github.zymphad.Granary.metainfo.xml || true
+          desktop-file-validate flatpak/io.github.zymphad.Zephyr.desktop || true
+          appstreamcli validate --no-net --pedantic flatpak/io.github.zymphad.Zephyr.metainfo.xml || true
 
       - name: Build
         run: ./flatpak/build.sh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: granary-flatpak
-          path: build/granary.flatpak
+          name: zephyr-flatpak
+          path: build/zephyr.flatpak
           if-no-files-found: error
 
       - name: Publish release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: build/granary.flatpak
+          files: build/zephyr.flatpak

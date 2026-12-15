@@ -1,4 +1,4 @@
-// Exposes a small bridge to Granary's own local pages (connect, about).
+// Exposes a small bridge to Zephyr's own local pages (connect, about).
 // Pages served by a Silo server get nothing: they run as plain web content.
 "use strict";
 

@@ -25,7 +25,7 @@
 .bars span:nth-child(1) { background: var(--silo-blue); }
 .bars span:nth-child(2) { background: var(--silo-red); }
 .bars span:nth-child(3) { background: var(--silo-orange); }
-.logo { display: block; margin: 0 auto 1rem; filter: drop-shadow(0 8px 24px rgba(255, 160, 40, 0.25)); }
+.logo { display: block; margin: 0 auto 1rem; filter: drop-shadow(0 8px 24px rgba(26, 77, 255, 0.35)); }
 h1 { margin: 0; font-size: 1.75rem; letter-spacing: -0.01em; }
 .lede { margin: 0.4rem 0 1.5rem; color: var(--muted); }
 form { display: grid; gap: 0.4rem; text-align: left; }

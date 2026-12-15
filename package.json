@@ -1,8 +1,8 @@
 {
-  "name": "granary",
-  "productName": "Granary",
+  "name": "zephyr",
+  "productName": "Zephyr",
   "version": "0.2.0",
-  "description": "Granary, a Silo client for Linux",
+  "description": "Zephyr, a Silo client for Linux",
   "main": "src/main.js",
   "author": "zymphad",
   "license": "MIT",
@@ -15,9 +15,9 @@
     "flatpak": "./flatpak/build.sh"
   },
   "build": {
-    "appId": "io.github.zymphad.Granary",
-    "productName": "Granary",
-    "executableName": "granary",
+    "appId": "io.github.zymphad.Zephyr",
+    "productName": "Zephyr",
+    "executableName": "zephyr",
     "directories": {
       "output": "dist"
     },
@@ -31,14 +31,14 @@
         "dir"
       ],
       "category": "AudioVideo",
-      "icon": "assets/granary/icon-256.png"
+      "icon": "assets/silo/icon-256.png"
     }
   },
   "devDependencies": {
     "electron": "^45.7.0",
     "electron-builder": "^26.0.0"
   },
-  "desktopName": "io.github.zymphad.Granary.desktop",
+  "desktopName": "io.github.zymphad.Zephyr.desktop",
   "repository": {
     "type": "git",
     "url": "https://github.com/zymphad/silo-desktop.git"

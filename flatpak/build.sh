@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Build (and optionally install) the Granary Flatpak.
+# Build (and optionally install) the Zephyr Flatpak.
 #
-#   ./flatpak/build.sh            build build/granary.flatpak
+#   ./flatpak/build.sh            build build/zephyr.flatpak
 #   ./flatpak/build.sh --install  build and install it for the current user
 #
 # Needs: nodejs, npm, flatpak, flatpak-builder
 #   CachyOS / Arch:  sudo pacman -S --needed nodejs npm flatpak flatpak-builder
 set -euo pipefail
 
-APP_ID=io.github.zymphad.Granary
+APP_ID=io.github.zymphad.Zephyr
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
@@ -26,13 +26,13 @@ flatpak-builder --user --install-deps-from=flathub --force-clean \
   --repo=build/repo ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"} build/flatpak "flatpak/${APP_ID}.yml"
 
 echo "==> Bundling"
-flatpak build-bundle build/repo build/granary.flatpak "$APP_ID" \
+flatpak build-bundle build/repo build/zephyr.flatpak "$APP_ID" \
   --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 
 echo
-echo "Done: build/granary.flatpak"
+echo "Done: build/zephyr.flatpak"
 if [[ "${1:-}" == "--install" ]]; then
   echo "Installed. Launch it from your app menu or with: flatpak run $APP_ID"
 else
-  echo "Install it with: flatpak install --user build/granary.flatpak"
+  echo "Install it with: flatpak install --user build/zephyr.flatpak"
 fi

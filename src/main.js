@@ -1,5 +1,5 @@
-// Granary: a Silo client for Linux, a dedicated desktop player for Silo media
-// servers. Granary is an independent project, not made by the Silo team.
+// Zephyr: a Silo client for Linux, a dedicated desktop player for Silo media
+// servers. Zephyr is an independent project, not made by the Silo team.
 //
 // The window hosts the server's own web client (library, player, readers), so
 // every feature the server ships works here. This process adds what a browser
@@ -25,10 +25,10 @@ const {
 const path = require("node:path");
 const { Store } = require("./store");
 
-const APP_ID = "io.github.zymphad.Granary";
-const APP_NAME = "Granary";
+const APP_ID = "io.github.zymphad.Zephyr";
+const APP_NAME = "Zephyr";
 const BG = "#141417"; // matches the Silo web client's dark page colour, so nothing flashes white.
-const ICON_PATH = path.join(__dirname, "..", "assets", "granary", "icon-256.png");
+const ICON_PATH = path.join(__dirname, "..", "assets", "silo", "icon-256.png");
 const CONNECT_PAGE = path.join(__dirname, "connect", "index.html");
 const ABOUT_PAGE = path.join(__dirname, "about", "about.html");
 
@@ -187,7 +187,7 @@ function createWindow() {
 }
 
 function wireWebContents(wc) {
-  // Electron already adds "Granary/<version>" to the User-Agent, which is
+  // Electron already adds "Zephyr/<version>" to the User-Agent, which is
   // how this app is named in Silo's list of signed-in sessions.
 
   // Keep the display awake while video or audio plays.
@@ -318,7 +318,7 @@ function createTray() {
     updateTrayMenu();
   } catch (err) {
     // No StatusNotifier host (some minimal desktops): run without a tray.
-    console.warn("[granary] tray unavailable:", err.message);
+    console.warn("[zephyr] tray unavailable:", err.message);
     tray = null;
   }
 }
@@ -351,7 +351,7 @@ function updateTrayMenu() {
   const visible = !!win && win.isVisible();
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: visible ? "Hide Granary" : "Show Granary", click: toggleWindow },
+      { label: visible ? "Hide Zephyr" : "Show Zephyr", click: toggleWindow },
       { type: "separator" },
       { label: "Servers", submenu: serverSubmenu() },
       {
@@ -361,7 +361,7 @@ function updateTrayMenu() {
         click: (item) => store.set("closeToTray", item.checked),
       },
       { type: "separator" },
-      { label: "About Granary", click: showAbout },
+      { label: "About Zephyr", click: showAbout },
       { label: "Quit", click: quit },
     ]),
   );
@@ -436,7 +436,7 @@ function buildAppMenu() {
               const choice = dialog.showMessageBoxSync(win, {
                 type: "question",
                 title: APP_NAME,
-                message: "Restart Granary to apply this change?",
+                message: "Restart Zephyr to apply this change?",
                 buttons: ["Restart Now", "Later"],
                 defaultId: 0,
               });
@@ -452,9 +452,9 @@ function buildAppMenu() {
         label: "&Help",
         submenu: [
           { label: "Silo Documentation", click: () => shell.openExternal("https://siloserver.org/docs") },
-          { label: "Granary on GitHub", click: () => shell.openExternal("https://github.com/zymphad/silo-desktop") },
+          { label: "Zephyr on GitHub", click: () => shell.openExternal("https://github.com/zymphad/silo-desktop") },
           { type: "separator" },
-          { label: "About Granary", click: showAbout },
+          { label: "About Zephyr", click: showAbout },
         ],
       },
     ]),

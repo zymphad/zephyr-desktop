@@ -1,5 +1,5 @@
 // Tiny JSON settings store kept in Electron's userData directory.
-// Inside the Flatpak this lands in ~/.var/app/io.github.zymphad.Granary/config/.
+// Inside the Flatpak this lands in ~/.var/app/io.github.zymphad.Zephyr/config/.
 "use strict";
 
 const fs = require("node:fs");
@@ -43,7 +43,7 @@ class Store {
       fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
       fs.renameSync(tmp, this.file);
     } catch (err) {
-      console.error("[granary] could not save settings:", err);
+      console.error("[zephyr] could not save settings:", err);
     }
   }
 
