@@ -1,0 +1,53 @@
+# Flatpak manifest for Silo Desktop.
+#
+# The Electron app is built first with electron-builder (`npm run dist:dir`,
+# producing dist/linux-unpacked); this manifest then wraps it with the
+# Electron BaseApp, which provides zypak for Chromium's sandbox.
+# Easiest path: run ./flatpak/build.sh from the repository root.
+id: io.github.zymphad.SiloDesktop
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '25.08'
+command: silo-desktop
+separate-locales: false
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  # GPU access for hardware (VA-API) video decoding and compositing
+  - --device=dri
+  # Notifications, tray icon (KDE Plasma / StatusNotifier) and screen-saver inhibit
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.ScreenSaver
+  # Media keys and the Plasma media controller (MPRIS)
+  - --own-name=org.mpris.MediaPlayer2.chromium.*
+  # Downloads (subtitles, ebooks) go through the file-chooser portal
+  - --env=GTK_USE_PORTAL=1
+modules:
+  - name: silo-desktop
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: ../dist/linux-unpacked
+        dest: app
+      - type: file
+        path: silo-desktop.sh
+      - type: file
+        path: io.github.zymphad.SiloDesktop.desktop
+      - type: file
+        path: io.github.zymphad.SiloDesktop.metainfo.xml
+      - type: file
+        path: ../assets/silo/icon-256.png
+    build-commands:
+      - cp -a app /app/silo-desktop
+      # zypak replaces Chromium's setuid sandbox inside Flatpak
+      - rm -f /app/silo-desktop/chrome-sandbox
+      - install -Dm755 silo-desktop.sh /app/bin/silo-desktop
+      - install -Dm644 io.github.zymphad.SiloDesktop.desktop /app/share/applications/io.github.zymphad.SiloDesktop.desktop
+      - install -Dm644 io.github.zymphad.SiloDesktop.metainfo.xml /app/share/metainfo/io.github.zymphad.SiloDesktop.metainfo.xml
+      - install -Dm644 icon-256.png /app/share/icons/hicolor/256x256/apps/io.github.zymphad.SiloDesktop.png

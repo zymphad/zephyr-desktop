@@ -1,0 +1,25 @@
+/* Shared dark theme for Silo Desktop's own pages, matched to Silo's
+   "Midnight Cinema" web theme so switching into the server feels seamless. */
+:root {
+  color-scheme: dark;
+  --background: #141417;
+  --foreground: #e8e8ec;
+  --card: #1c1c20;
+  --surface-raised: #232328;
+  --border: #2e2e35;
+  --muted: #9a9aa6;
+  --primary: #e8e8ec;
+  --primary-foreground: #141417;
+  --silo-blue: #1a4dff;
+  --silo-red: #f0144e;
+  --silo-orange: #ff7a00;
+  --danger: #ff6b81;
+  --radius: 0.75rem;
+  font-family: "Plus Jakarta Sans", "Inter", "Noto Sans", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--background); color: var(--foreground); }
+body { -webkit-font-smoothing: antialiased; }
+a { color: var(--foreground); }
+::selection { background: var(--silo-blue); color: white; }
+.muted { color: var(--muted); font-weight: 400; }

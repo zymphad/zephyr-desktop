@@ -1,0 +1,564 @@
+// Silo Desktop: a dedicated desktop player for Silo media servers.
+//
+// The window hosts the server's own web client (library, player, readers), so
+// every feature the server ships works here. This process adds what a browser
+// tab cannot: a saved server list, a tray icon, media keys over MPRIS, keeping
+// the screen awake while something plays, VA-API video decoding and a
+// distraction-free dark window.
+"use strict";
+
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  net,
+  powerSaveBlocker,
+  shell,
+  session,
+  dialog,
+} = require("electron");
+const path = require("node:path");
+const { Store } = require("./store");
+
+const APP_ID = "io.github.zymphad.SiloDesktop";
+const APP_NAME = "Silo Desktop";
+const BG = "#141417"; // Silo's "Midnight Cinema" page colour, so nothing flashes white.
+const ASSETS = path.join(__dirname, "..", "assets", "silo");
+const ICON_PATH = path.join(ASSETS, "icon-256.png");
+const CONNECT_PAGE = path.join(__dirname, "connect", "index.html");
+const ABOUT_PAGE = path.join(__dirname, "about", "about.html");
+
+app.setName(APP_NAME);
+const store = new Store(app.getPath("userData"));
+
+// ── Chromium switches (must be set before "ready") ─────────────────────────
+nativeTheme.themeSource = "dark";
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+app.commandLine.appendSwitch("ozone-platform-hint", "auto");
+app.commandLine.appendSwitch("enable-wayland-ime");
+const features = ["MediaSessionService", "HardwareMediaKeyHandling", "WaylandWindowDecorations"];
+if (store.get("hardwareDecoding")) {
+  features.push(
+    "AcceleratedVideoDecodeLinuxGL",
+    "AcceleratedVideoDecodeLinuxZeroCopyGL",
+    "AcceleratedVideoEncoder",
+    "VaapiVideoDecoder",
+    "VaapiVideoDecodeLinuxGL",
+    "VaapiIgnoreDriverChecks",
+  );
+  app.commandLine.appendSwitch("enable-gpu-rasterization");
+  app.commandLine.appendSwitch("ignore-gpu-blocklist");
+}
+app.commandLine.appendSwitch("enable-features", features.join(","));
+
+// One window, one tray icon: a second launch focuses the first.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+/** @type {BrowserWindow | null} */
+let win = null;
+/** @type {Tray | null} */
+let tray = null;
+let quitting = false;
+let currentServer = null;
+let wakeLock = null;
+
+// ── Server address handling ────────────────────────────────────────────────
+
+function normalizeUrl(input) {
+  let text = String(input || "").trim();
+  if (!text) throw new Error("Enter your Silo server address.");
+  const hasScheme = /^https?:\/\//i.test(text);
+  if (!hasScheme) text = `https://${text}`;
+  const url = new URL(text);
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("Only http and https addresses are supported.");
+  }
+  url.hash = "";
+  url.search = "";
+  const base = `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  return { base, guessedScheme: !hasScheme };
+}
+
+async function fetchIdentity(base) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await net.fetch(`${base}/api/v2/system/identity`, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) throw new Error(`The server answered ${res.status}.`);
+    const body = await res.json();
+    if (!body || typeof body.server_id !== "string") {
+      throw new Error("That address answered, but it does not look like a Silo server.");
+    }
+    return body.server_id;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Resolve what the person typed to a reachable Silo server. */
+async function probeServer(input) {
+  const { base, guessedScheme } = normalizeUrl(input);
+  try {
+    return { url: base, id: await fetchIdentity(base) };
+  } catch (err) {
+    // "silo.lan:8080" typed without a scheme: try plain http before giving up.
+    if (guessedScheme) {
+      const httpBase = base.replace(/^https:/, "http:");
+      try {
+        return { url: httpBase, id: await fetchIdentity(httpBase) };
+      } catch {
+        // fall through to the first error, which is the more useful one
+      }
+    }
+    if (err && err.name === "AbortError") throw new Error("The server did not answer in time.");
+    throw new Error(err && err.message ? err.message : "Could not reach that address.");
+  }
+}
+
+// ── Window ─────────────────────────────────────────────────────────────────
+
+function createWindow() {
+  const state = store.get("window");
+  win = new BrowserWindow({
+    width: state.width,
+    height: state.height,
+    x: state.x,
+    y: state.y,
+    minWidth: 720,
+    minHeight: 480,
+    title: APP_NAME,
+    icon: ICON_PATH,
+    backgroundColor: BG,
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      backgroundThrottling: false, // keep audio-only playback smooth when hidden
+    },
+  });
+  if (state.maximized) win.maximize();
+
+  win.once("ready-to-show", () => {
+    if (!store.get("startHidden") || !tray) win.show();
+  });
+
+  const remember = () => {
+    if (!win || win.isDestroyed() || win.isFullScreen()) return;
+    const maximized = win.isMaximized();
+    const bounds = maximized ? store.get("window") : { ...store.get("window"), ...win.getNormalBounds() };
+    store.set("window", { ...bounds, maximized });
+  };
+  win.on("resize", debounce(remember, 500));
+  win.on("move", debounce(remember, 500));
+
+  win.on("close", (event) => {
+    remember();
+    if (!quitting && tray && store.get("closeToTray")) {
+      event.preventDefault();
+      win.hide();
+      updateTrayMenu();
+    }
+  });
+  win.on("closed", () => {
+    win = null;
+  });
+  win.on("show", updateTrayMenu);
+  win.on("hide", updateTrayMenu);
+
+  wireWebContents(win.webContents);
+
+  const last = store.lastServer();
+  if (last) openServer(last);
+  else showConnect();
+}
+
+function wireWebContents(wc) {
+  // Electron already adds "SiloDesktop/<version>" to the User-Agent, which is
+  // how this app is named in Silo's list of signed-in sessions.
+
+  // Keep the display awake while video or audio plays.
+  wc.on("media-started-playing", () => {
+    if (wakeLock === null || !powerSaveBlocker.isStarted(wakeLock)) {
+      wakeLock = powerSaveBlocker.start("prevent-display-sleep");
+    }
+  });
+  wc.on("media-paused", releaseWakeLock);
+
+  wc.on("page-title-updated", (event, title) => {
+    event.preventDefault();
+    const clean = title && title !== "Silo" ? `${title} — ${APP_NAME}` : APP_NAME;
+    win?.setTitle(clean);
+  });
+
+  // Links that leave the server (docs, TMDB pages, trailers) open in the browser.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (currentServer && sameOrigin(url, currentServer.url)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: { backgroundColor: BG, autoHideMenuBar: true, icon: ICON_PATH },
+      };
+    }
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  // In-window navigation is allowed (sign-in providers redirect away and back),
+  // but never to non-web schemes.
+  wc.on("will-navigate", (event, url) => {
+    if (!/^(https?|file):/i.test(url)) event.preventDefault();
+  });
+
+  wc.on("did-fail-load", (_e, code, desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 /* ERR_ABORTED */) return;
+    if (url.startsWith("file:")) return;
+    showConnect(`Could not open ${currentServer ? currentServer.url : url}: ${desc}`);
+  });
+
+  wc.on("render-process-gone", (_e, details) => {
+    if (details.reason === "clean-exit") return;
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "error",
+      title: APP_NAME,
+      message: "The player stopped unexpectedly.",
+      detail: `Reason: ${details.reason}`,
+      buttons: ["Reload", "Quit"],
+      defaultId: 0,
+    });
+    if (choice === 0) wc.reload();
+    else quit();
+  });
+}
+
+function releaseWakeLock() {
+  if (wakeLock !== null && powerSaveBlocker.isStarted(wakeLock)) powerSaveBlocker.stop(wakeLock);
+  wakeLock = null;
+}
+
+function openServer(server) {
+  currentServer = server;
+  store.upsertServer(server);
+  updateTrayMenu();
+  win.loadURL(`${server.url}/`);
+}
+
+function showConnect(error) {
+  currentServer = null;
+  releaseWakeLock();
+  updateTrayMenu();
+  win.loadFile(CONNECT_PAGE, error ? { query: { error } } : undefined);
+}
+
+function showWindow() {
+  if (!win) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function toggleWindow() {
+  if (!win) return createWindow();
+  if (win.isVisible() && win.isFocused()) win.hide();
+  else showWindow();
+}
+
+let aboutWin = null;
+function showAbout() {
+  if (aboutWin) return aboutWin.focus();
+  aboutWin = new BrowserWindow({
+    width: 440,
+    height: 520,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    title: `About ${APP_NAME}`,
+    icon: ICON_PATH,
+    backgroundColor: BG,
+    autoHideMenuBar: true,
+    parent: win || undefined,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+  });
+  aboutWin.setMenu(null);
+  aboutWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  aboutWin.loadFile(ABOUT_PAGE);
+  aboutWin.on("closed", () => {
+    aboutWin = null;
+  });
+}
+
+function quit() {
+  quitting = true;
+  app.quit();
+}
+
+// ── Tray and menus ─────────────────────────────────────────────────────────
+
+function createTray() {
+  try {
+    const image = nativeImage.createFromPath(ICON_PATH).resize({ width: 64, height: 64, quality: "best" });
+    tray = new Tray(image);
+    tray.setToolTip(APP_NAME);
+    tray.on("click", toggleWindow);
+    updateTrayMenu();
+  } catch (err) {
+    // No StatusNotifier host (some minimal desktops): run without a tray.
+    console.warn("[silo-desktop] tray unavailable:", err.message);
+    tray = null;
+  }
+}
+
+function serverSubmenu() {
+  const servers = store.get("servers");
+  const items = servers.map((s) => ({
+    label: s.name || s.url,
+    type: "radio",
+    checked: currentServer?.id === s.id,
+    click: () => {
+      showWindow();
+      openServer(s);
+    },
+  }));
+  if (items.length) items.push({ type: "separator" });
+  items.push({
+    label: "Add or Manage Servers…",
+    accelerator: "CmdOrCtrl+Shift+S",
+    click: () => {
+      showWindow();
+      showConnect();
+    },
+  });
+  return items;
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const visible = !!win && win.isVisible();
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: visible ? "Hide Silo Desktop" : "Show Silo Desktop", click: toggleWindow },
+      { type: "separator" },
+      { label: "Servers", submenu: serverSubmenu() },
+      {
+        label: "Close to Tray",
+        type: "checkbox",
+        checked: !!store.get("closeToTray"),
+        click: (item) => store.set("closeToTray", item.checked),
+      },
+      { type: "separator" },
+      { label: "About Silo Desktop", click: showAbout },
+      { label: "Quit", click: quit },
+    ]),
+  );
+  buildAppMenu();
+}
+
+function buildAppMenu() {
+  const focused = () => BrowserWindow.getFocusedWindow() || win;
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "&File",
+        submenu: [
+          { label: "Servers", submenu: serverSubmenu() },
+          {
+            label: "Open Current Page in Browser",
+            enabled: !!currentServer,
+            click: () => {
+              const url = win?.webContents.getURL();
+              if (url && /^https?:/.test(url)) shell.openExternal(url);
+            },
+          },
+          { type: "separator" },
+          { label: "Close Window", accelerator: "CmdOrCtrl+W", click: () => focused()?.close() },
+          { label: "Quit", accelerator: "CmdOrCtrl+Q", click: quit },
+        ],
+      },
+      {
+        label: "&View",
+        submenu: [
+          { label: "Back", accelerator: "Alt+Left", click: () => goHistory(-1) },
+          { label: "Forward", accelerator: "Alt+Right", click: () => goHistory(1) },
+          { label: "Home", accelerator: "Alt+Home", click: () => currentServer && win?.loadURL(`${currentServer.url}/`) },
+          { type: "separator" },
+          { role: "reload" },
+          { role: "forceReload" },
+          { type: "separator" },
+          { role: "resetZoom" },
+          { role: "zoomIn" },
+          { role: "zoomOut" },
+          { type: "separator" },
+          { role: "togglefullscreen", accelerator: "F11" },
+          { role: "toggleDevTools", accelerator: "CmdOrCtrl+Shift+I" },
+        ],
+      },
+      {
+        label: "&Settings",
+        submenu: [
+          {
+            label: "Close to Tray",
+            type: "checkbox",
+            enabled: !!tray,
+            checked: !!store.get("closeToTray"),
+            click: (item) => {
+              store.set("closeToTray", item.checked);
+              updateTrayMenu();
+            },
+          },
+          {
+            label: "Start Hidden in Tray",
+            type: "checkbox",
+            enabled: !!tray,
+            checked: !!store.get("startHidden"),
+            click: (item) => store.set("startHidden", item.checked),
+          },
+          {
+            label: "Hardware Video Decoding (restart)",
+            type: "checkbox",
+            checked: !!store.get("hardwareDecoding"),
+            click: (item) => {
+              store.set("hardwareDecoding", item.checked);
+              const choice = dialog.showMessageBoxSync(win, {
+                type: "question",
+                title: APP_NAME,
+                message: "Restart Silo Desktop to apply this change?",
+                buttons: ["Restart Now", "Later"],
+                defaultId: 0,
+              });
+              if (choice === 0) {
+                app.relaunch();
+                quit();
+              }
+            },
+          },
+        ],
+      },
+      {
+        label: "&Help",
+        submenu: [
+          { label: "Silo Documentation", click: () => shell.openExternal("https://siloserver.org/docs") },
+          { label: "Silo Desktop on GitHub", click: () => shell.openExternal("https://github.com/zymphad/silo-desktop") },
+          { type: "separator" },
+          { label: "About Silo Desktop", click: showAbout },
+        ],
+      },
+    ]),
+  );
+}
+
+function goHistory(step) {
+  const nav = win?.webContents.navigationHistory;
+  if (!nav) return;
+  if (step < 0 && nav.canGoBack()) nav.goBack();
+  if (step > 0 && nav.canGoForward()) nav.goForward();
+}
+
+// ── IPC for the local connect page ─────────────────────────────────────────
+
+function fromLocalPage(event) {
+  const url = event.senderFrame?.url || "";
+  return url.startsWith("file://");
+}
+
+ipcMain.handle("silo:servers", (event) => {
+  if (!fromLocalPage(event)) return [];
+  return store.get("servers");
+});
+
+ipcMain.handle("silo:connect", async (event, input, name) => {
+  if (!fromLocalPage(event)) throw new Error("Not allowed.");
+  const probed = await probeServer(input);
+  const existing = store.get("servers").find((s) => s.id === probed.id);
+  const server = {
+    id: probed.id,
+    url: probed.url,
+    name: (name && String(name).trim()) || existing?.name || new URL(probed.url).host,
+  };
+  openServer(server);
+  return server;
+});
+
+ipcMain.handle("silo:open", async (event, id) => {
+  if (!fromLocalPage(event)) throw new Error("Not allowed.");
+  const server = store.get("servers").find((s) => s.id === id);
+  if (!server) throw new Error("That server is no longer saved.");
+  // Re-check the address still leads to the same deployment.
+  const liveId = await fetchIdentity(server.url).catch(() => null);
+  if (liveId && liveId !== server.id) {
+    throw new Error("A different Silo server now answers at that address. Remove it and add it again.");
+  }
+  openServer(server);
+  return server;
+});
+
+ipcMain.handle("silo:remove", (event, id) => {
+  if (!fromLocalPage(event)) throw new Error("Not allowed.");
+  store.removeServer(id);
+  updateTrayMenu();
+  return store.get("servers");
+});
+
+ipcMain.handle("silo:info", () => ({
+  name: APP_NAME,
+  version: app.getVersion(),
+  electron: process.versions.electron,
+  chrome: process.versions.chrome,
+}));
+
+// ── Lifecycle ──────────────────────────────────────────────────────────────
+
+app.on("second-instance", showWindow);
+app.on("before-quit", () => {
+  quitting = true;
+});
+app.on("window-all-closed", () => {
+  if (!tray || quitting) app.quit();
+});
+
+app.whenReady().then(() => {
+  // Only grant what a media player needs, and only to the connected server.
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const allowed = ["fullscreen", "notifications", "clipboard-sanitized-write", "pointerLock", "keyboardLock", "speaker-selection"];
+    const origin = details.requestingUrl || wc.getURL();
+    callback(allowed.includes(permission) && !!currentServer && sameOrigin(origin, currentServer.url));
+  });
+
+  createTray();
+  buildAppMenu();
+  createWindow();
+});
+
+// ── helpers ────────────────────────────────────────────────────────────────
+
+function sameOrigin(a, b) {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
+function debounce(fn, ms) {
+  let t;
+  return (...args) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...args), ms);
+  };
+}
+
+module.exports = { normalizeUrl, APP_ID };

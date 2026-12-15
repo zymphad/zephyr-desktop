@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.zymphad.SiloDesktop</id>
+  <name>Silo Desktop</name>
+  <summary>Desktop media player for Silo media servers</summary>
+  <developer id="io.github.zymphad">
+    <name>zymphad</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Silo Desktop is a dedicated desktop player for self-hosted Silo media servers.
+      It opens your server's library and player in its own dark window, with a
+      saved server list, tray icon, media keys and hardware video decoding.
+    </p>
+    <ul>
+      <li>Connect to one or more Silo servers and switch between them</li>
+      <li>Films, series, audiobooks, podcasts, ebooks and manga from your library</li>
+      <li>Media keys and desktop media controls through MPRIS</li>
+      <li>VA-API hardware video decoding</li>
+      <li>Keeps the screen awake while something plays</li>
+      <li>Close to tray, remembers window size and position</li>
+    </ul>
+    <p>
+      Silo Desktop is an independent client and is not made or endorsed by the Silo team.
+      Silo and the Silo logo are trademarks of Silo Media L.L.C.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.zymphad.SiloDesktop.desktop</launchable>
+  <url type="homepage">https://github.com/zymphad/silo-desktop</url>
+  <url type="bugtracker">https://github.com/zymphad/silo-desktop/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>Player</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <branding>
+    <color type="primary" scheme_preference="dark">#141417</color>
+    <color type="primary" scheme_preference="light">#1718c9</color>
+  </branding>
+  <releases>
+    <release version="0.1.0" date="2026-12-15">
+      <description>
+        <p>First release: server picker, dark theme, tray, MPRIS media keys and VA-API decoding.</p>
+      </description>
+    </release>
+  </releases>
+</component>

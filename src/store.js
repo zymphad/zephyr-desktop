@@ -1,0 +1,69 @@
+// Tiny JSON settings store kept in Electron's userData directory.
+// Inside the Flatpak this lands in ~/.var/app/io.github.zymphad.SiloDesktop/config/.
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const DEFAULTS = {
+  servers: [], // [{ id, url, name, lastUsed }]
+  lastServerId: null,
+  closeToTray: true,
+  startHidden: false,
+  hardwareDecoding: true,
+  window: { width: 1440, height: 900, maximized: false },
+};
+
+class Store {
+  constructor(dir) {
+    this.file = path.join(dir, "settings.json");
+    this.data = structuredClone(DEFAULTS);
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.file, "utf8"));
+      this.data = { ...this.data, ...raw, window: { ...DEFAULTS.window, ...(raw.window || {}) } };
+      if (!Array.isArray(this.data.servers)) this.data.servers = [];
+    } catch {
+      // First run or unreadable file: keep defaults.
+    }
+  }
+
+  get(key) {
+    return this.data[key];
+  }
+
+  set(key, value) {
+    this.data[key] = value;
+    this.save();
+  }
+
+  save() {
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
+      fs.renameSync(tmp, this.file);
+    } catch (err) {
+      console.error("[silo-desktop] could not save settings:", err);
+    }
+  }
+
+  upsertServer(server) {
+    const servers = this.data.servers.filter((s) => s.id !== server.id);
+    servers.unshift({ ...server, lastUsed: Date.now() });
+    this.data.servers = servers;
+    this.data.lastServerId = server.id;
+    this.save();
+  }
+
+  removeServer(id) {
+    this.data.servers = this.data.servers.filter((s) => s.id !== id);
+    if (this.data.lastServerId === id) this.data.lastServerId = null;
+    this.save();
+  }
+
+  lastServer() {
+    return this.data.servers.find((s) => s.id === this.data.lastServerId) || null;
+  }
+}
+
+module.exports = { Store };

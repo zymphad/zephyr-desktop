@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+    <meta name="color-scheme" content="dark" />
+    <title>Silo Desktop</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="connect.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="card" aria-labelledby="title">
+        <div class="bars" aria-hidden="true"><span></span><span></span><span></span></div>
+        <img class="logo" src="../../assets/silo/icon-256.png" alt="Silo" width="96" height="96" />
+        <h1 id="title">Silo Desktop</h1>
+        <p class="lede">A desktop player for your Silo media server.</p>
+
+        <p id="error" class="error" role="alert" hidden></p>
+
+        <form id="connect-form" autocomplete="off">
+          <label for="url">Server address</label>
+          <input id="url" name="url" type="text" inputmode="url" spellcheck="false"
+                 placeholder="https://silo.example.com or 192.168.1.20:8080" autofocus />
+          <label for="name">Name <span class="muted">(optional)</span></label>
+          <input id="name" name="name" type="text" placeholder="Living room server" maxlength="60" />
+          <button id="submit" type="submit" class="primary">Connect</button>
+        </form>
+
+        <section id="saved" class="saved" hidden>
+          <h2>Saved servers</h2>
+          <ul id="server-list"></ul>
+        </section>
+      </section>
+      <p class="footnote">Silo Desktop is an independent client and is not made by the Silo team.</p>
+    </main>
+    <script src="connect.js"></script>
+  </body>
+</html>

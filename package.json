@@ -1,0 +1,46 @@
+{
+  "name": "silo-desktop",
+  "productName": "Silo Desktop",
+  "version": "0.1.0",
+  "description": "Desktop media player client for Silo media servers",
+  "main": "src/main.js",
+  "author": "zymphad",
+  "license": "MIT",
+  "private": true,
+  "homepage": "https://github.com/zymphad/silo-desktop",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/store.js && node --check src/connect/connect.js && node --check src/about/about.js",
+    "dist:dir": "electron-builder --linux dir",
+    "flatpak": "./flatpak/build.sh"
+  },
+  "build": {
+    "appId": "io.github.zymphad.SiloDesktop",
+    "productName": "Silo Desktop",
+    "executableName": "silo-desktop",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "category": "AudioVideo",
+      "icon": "assets/silo/icon-256.png"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.0.0"
+  },
+  "desktopName": "io.github.zymphad.SiloDesktop.desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zymphad/silo-desktop.git"
+  }
+}
