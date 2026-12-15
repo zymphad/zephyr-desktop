@@ -1,8 +1,8 @@
 {
-  "name": "silo-desktop",
-  "productName": "Silo Desktop",
-  "version": "0.1.0",
-  "description": "Desktop media player client for Silo media servers",
+  "name": "granary",
+  "productName": "Granary",
+  "version": "0.2.0",
+  "description": "Granary, a Silo client for Linux",
   "main": "src/main.js",
   "author": "zymphad",
   "license": "MIT",
@@ -15,9 +15,9 @@
     "flatpak": "./flatpak/build.sh"
   },
   "build": {
-    "appId": "io.github.zymphad.SiloDesktop",
-    "productName": "Silo Desktop",
-    "executableName": "silo-desktop",
+    "appId": "io.github.zymphad.Granary",
+    "productName": "Granary",
+    "executableName": "granary",
     "directories": {
       "output": "dist"
     },
@@ -31,14 +31,14 @@
         "dir"
       ],
       "category": "AudioVideo",
-      "icon": "assets/silo/icon-256.png"
+      "icon": "assets/granary/icon-256.png"
     }
   },
   "devDependencies": {
     "electron": "^45.7.0",
     "electron-builder": "^26.0.0"
   },
-  "desktopName": "io.github.zymphad.SiloDesktop.desktop",
+  "desktopName": "io.github.zymphad.Granary.desktop",
   "repository": {
     "type": "git",
     "url": "https://github.com/zymphad/silo-desktop.git"

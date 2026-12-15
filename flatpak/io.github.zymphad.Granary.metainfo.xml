@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.zymphad.SiloDesktop</id>
-  <name>Silo Desktop</name>
-  <summary>Desktop media player for Silo media servers</summary>
+  <id>io.github.zymphad.Granary</id>
+  <name>Granary</name>
+  <summary>A Silo client for Linux</summary>
   <developer id="io.github.zymphad">
     <name>zymphad</name>
   </developer>
@@ -10,7 +10,7 @@
   <project_license>MIT</project_license>
   <description>
     <p>
-      Silo Desktop is a dedicated desktop player for self-hosted Silo media servers.
+      Granary is a Silo client for Linux: a dedicated desktop player for self-hosted Silo media servers.
       It opens your server's library and player in its own dark window, with a
       saved server list, tray icon, media keys and hardware video decoding.
     </p>
@@ -23,11 +23,11 @@
       <li>Close to tray, remembers window size and position</li>
     </ul>
     <p>
-      Silo Desktop is an independent client and is not made or endorsed by the Silo team.
+      Granary is an independent client and is not made or endorsed by the Silo team.
       Silo and the Silo logo are trademarks of Silo Media L.L.C.
     </p>
   </description>
-  <launchable type="desktop-id">io.github.zymphad.SiloDesktop.desktop</launchable>
+  <launchable type="desktop-id">io.github.zymphad.Granary.desktop</launchable>
   <url type="homepage">https://github.com/zymphad/silo-desktop</url>
   <url type="bugtracker">https://github.com/zymphad/silo-desktop/issues</url>
   <categories>
@@ -42,9 +42,14 @@
   </supports>
   <branding>
     <color type="primary" scheme_preference="dark">#141417</color>
-    <color type="primary" scheme_preference="light">#1718c9</color>
+    <color type="primary" scheme_preference="light">#ffb02e</color>
   </branding>
   <releases>
+    <release version="0.2.0" date="2026-12-15">
+      <description>
+        <p>Renamed to Granary with its own icon. Described as a Silo client, following the Silo brand policy.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-15">
       <description>
         <p>First release: server picker, dark theme, tray, MPRIS media keys and VA-API decoding.</p>

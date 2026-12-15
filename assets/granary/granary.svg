@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24242c"/>
+      <stop offset="1" stop-color="#0e0e12"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#ff8a00"/>
+    </linearGradient>
+    <linearGradient id="play" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e2e2ea"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)"/>
+  <rect x="16.5" y="16.5" width="479" height="479" rx="107.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <!-- open ring: a "G"-like arc that leaves a gap at the upper right -->
+  <path d="M 371.2 172.2 A 140 140 0 1 0 396 256 L 312 256"
+        fill="none" stroke="url(#amber)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- play triangle -->
+  <path d="M 222 196 L 222 316 Q 222 330 234 323 L 316 270 Q 328 262 316 254 L 234 189 Q 222 182 222 196 Z"
+        fill="url(#play)"/>
+</svg>

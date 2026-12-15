@@ -25,7 +25,7 @@
 .bars span:nth-child(1) { background: var(--silo-blue); }
 .bars span:nth-child(2) { background: var(--silo-red); }
 .bars span:nth-child(3) { background: var(--silo-orange); }
-.logo { display: block; margin: 0 auto 1rem; filter: drop-shadow(0 8px 24px rgba(26, 77, 255, 0.35)); }
+.logo { display: block; margin: 0 auto 1rem; filter: drop-shadow(0 8px 24px rgba(255, 160, 40, 0.25)); }
 h1 { margin: 0; font-size: 1.75rem; letter-spacing: -0.01em; }
 .lede { margin: 0.4rem 0 1.5rem; color: var(--muted); }
 form { display: grid; gap: 0.4rem; text-align: left; }
@@ -49,7 +49,12 @@ button.primary {
   background: var(--primary);
   color: var(--primary-foreground);
   font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
 }
+button.primary img { border-radius: 5px; }
 button.primary:hover { background: #ffffff; }
 button.primary:disabled { opacity: 0.6; cursor: progress; }
 .error {
@@ -95,4 +100,4 @@ button.primary:disabled { opacity: 0.6; cursor: progress; }
   font-size: 0.85rem;
 }
 .server .remove:hover { color: var(--danger); border-color: var(--danger); }
-.footnote { color: var(--muted); font-size: 0.8rem; margin: 0; text-align: center; }
+.footnote { color: var(--muted); font-size: 0.8rem; margin: 0; text-align: center; line-height: 1.5; }

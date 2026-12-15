@@ -1,16 +1,16 @@
-# Flatpak manifest for Silo Desktop.
+# Flatpak manifest for Granary.
 #
 # The Electron app is built first with electron-builder (`npm run dist:dir`,
 # producing dist/linux-unpacked); this manifest then wraps it with the
 # Electron BaseApp, which provides zypak for Chromium's sandbox.
 # Easiest path: run ./flatpak/build.sh from the repository root.
-id: io.github.zymphad.SiloDesktop
+id: io.github.zymphad.Granary
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 base: org.electronjs.Electron2.BaseApp
 base-version: '25.08'
-command: silo-desktop
+command: granary
 separate-locales: false
 finish-args:
   - --share=ipc
@@ -29,25 +29,32 @@ finish-args:
   # Downloads (subtitles, ebooks) go through the file-chooser portal
   - --env=GTK_USE_PORTAL=1
 modules:
-  - name: silo-desktop
+  - name: granary
     buildsystem: simple
     sources:
       - type: dir
         path: ../dist/linux-unpacked
         dest: app
       - type: file
-        path: silo-desktop.sh
+        path: granary.sh
       - type: file
-        path: io.github.zymphad.SiloDesktop.desktop
+        path: io.github.zymphad.Granary.desktop
       - type: file
-        path: io.github.zymphad.SiloDesktop.metainfo.xml
+        path: io.github.zymphad.Granary.metainfo.xml
       - type: file
-        path: ../assets/silo/icon-256.png
+        path: ../assets/granary/icon-128.png
+      - type: file
+        path: ../assets/granary/icon-256.png
+      - type: file
+        path: ../assets/granary/icon-512.png
+      - type: file
+        path: ../assets/granary/granary.svg
     build-commands:
-      - cp -a app /app/silo-desktop
+      - cp -a app /app/granary
       # zypak replaces Chromium's setuid sandbox inside Flatpak
-      - rm -f /app/silo-desktop/chrome-sandbox
-      - install -Dm755 silo-desktop.sh /app/bin/silo-desktop
-      - install -Dm644 io.github.zymphad.SiloDesktop.desktop /app/share/applications/io.github.zymphad.SiloDesktop.desktop
-      - install -Dm644 io.github.zymphad.SiloDesktop.metainfo.xml /app/share/metainfo/io.github.zymphad.SiloDesktop.metainfo.xml
-      - install -Dm644 icon-256.png /app/share/icons/hicolor/256x256/apps/io.github.zymphad.SiloDesktop.png
+      - rm -f /app/granary/chrome-sandbox
+      - install -Dm755 granary.sh /app/bin/granary
+      - install -Dm644 io.github.zymphad.Granary.desktop /app/share/applications/io.github.zymphad.Granary.desktop
+      - install -Dm644 io.github.zymphad.Granary.metainfo.xml /app/share/metainfo/io.github.zymphad.Granary.metainfo.xml
+      - for s in 128 256 512; do install -Dm644 icon-$s.png /app/share/icons/hicolor/${s}x${s}/apps/io.github.zymphad.Granary.png; done
+      - install -Dm644 granary.svg /app/share/icons/hicolor/scalable/apps/io.github.zymphad.Granary.svg

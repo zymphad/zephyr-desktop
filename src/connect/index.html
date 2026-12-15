@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
     <meta name="color-scheme" content="dark" />
-    <title>Silo Desktop</title>
+    <title>Granary</title>
     <link rel="stylesheet" href="../theme.css" />
     <link rel="stylesheet" href="connect.css" />
   </head>
@@ -12,9 +12,9 @@
     <main class="shell">
       <section class="card" aria-labelledby="title">
         <div class="bars" aria-hidden="true"><span></span><span></span><span></span></div>
-        <img class="logo" src="../../assets/silo/icon-256.png" alt="Silo" width="96" height="96" />
-        <h1 id="title">Silo Desktop</h1>
-        <p class="lede">A desktop player for your Silo media server.</p>
+        <img class="logo" src="../../assets/granary/icon-256.png" alt="" width="96" height="96" />
+        <h1 id="title">Granary</h1>
+        <p class="lede">A Silo client for Linux.</p>
 
         <p id="error" class="error" role="alert" hidden></p>
 
@@ -24,7 +24,7 @@
                  placeholder="https://silo.example.com or 192.168.1.20:8080" autofocus />
           <label for="name">Name <span class="muted">(optional)</span></label>
           <input id="name" name="name" type="text" placeholder="Living room server" maxlength="60" />
-          <button id="submit" type="submit" class="primary">Connect</button>
+          <button id="submit" type="submit" class="primary"><img src="../../assets/silo/icon-256.png" alt="" width="22" height="22" /><span>Connect to Silo</span></button>
         </form>
 
         <section id="saved" class="saved" hidden>
@@ -32,7 +32,7 @@
           <ul id="server-list"></ul>
         </section>
       </section>
-      <p class="footnote">Silo Desktop is an independent client and is not made by the Silo team.</p>
+      <p class="footnote">Granary is an independent client based on Silo. It is not made or endorsed by the Silo team.<br />Silo and the Silo logo are trademarks of Silo Media L.L.C.</p>
     </main>
     <script src="connect.js"></script>
   </body>

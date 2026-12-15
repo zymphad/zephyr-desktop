@@ -22,7 +22,7 @@ function showError(message) {
 
 function busy(on, label) {
   submit.disabled = on;
-  submit.textContent = on ? label || "Connecting…" : "Connect";
+  submit.querySelector("span").textContent = on ? label || "Connecting…" : "Connect to Silo";
   for (const b of list.querySelectorAll("button")) b.disabled = on;
 }
 
@@ -88,7 +88,7 @@ form.addEventListener("submit", async (event) => {
   const params = new URLSearchParams(location.search);
   if (params.get("error")) showError(params.get("error"));
   if (!api) {
-    showError("Silo Desktop's bridge is unavailable. Please restart the app.");
+    showError("Granary's bridge is unavailable. Please restart the app.");
     return;
   }
   renderServers(await api.servers());

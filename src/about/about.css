@@ -1,5 +1,5 @@
 main { padding: 2rem 2rem 1.5rem; text-align: center; display: grid; justify-items: center; gap: 0.25rem; }
-img { filter: drop-shadow(0 8px 24px rgba(26, 77, 255, 0.35)); margin-bottom: 0.5rem; }
+img { filter: drop-shadow(0 8px 24px rgba(255, 160, 40, 0.25)); margin-bottom: 0.5rem; }
 h1 { margin: 0; font-size: 1.6rem; }
 p { margin: 0.35rem 0; line-height: 1.45; }
 .small { font-size: 0.8rem; }

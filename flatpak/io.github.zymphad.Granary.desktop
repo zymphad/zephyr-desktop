@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Granary
+GenericName=Media Player
+Comment=A Silo client: watch and listen to your Silo media server
+Exec=granary %U
+Icon=io.github.zymphad.Granary
+Terminal=false
+Categories=AudioVideo;Video;Audio;Player;TV;
+Keywords=granary;silo;media;movies;series;tv;music;audiobooks;podcasts;player;
+StartupNotify=true
+StartupWMClass=granary
+SingleMainWindow=true
