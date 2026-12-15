@@ -45,7 +45,7 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
-    <release version="0.2.0" date="2026-12-15">
+    <release version="0.1.5" date="2026-12-15">
       <description>
         <p>Renamed to Zephyr, described as a Silo client based on Silo.</p>
       </description>
