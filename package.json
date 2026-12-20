@@ -1,7 +1,7 @@
 {
   "name": "zephyr",
   "productName": "Zephyr",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Zephyr, a Silo client for Linux",
   "main": "src/main.js",
   "author": "zymphad",
@@ -35,7 +35,7 @@
     }
   },
   "devDependencies": {
-    "electron": "^45.7.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.0.0"
   },
   "desktopName": "io.github.zymphad.Zephyr.desktop",

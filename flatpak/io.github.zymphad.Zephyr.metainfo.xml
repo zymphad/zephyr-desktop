@@ -45,6 +45,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.1.6" date="2026-12-20">
+      <description>
+        <p>Updated for the latest Silo server (December 20, 2026) and Electron 45.8.2 security fixes.</p>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-15">
       <description>
         <p>Renamed to Zephyr, described as a Silo client based on Silo.</p>
