@@ -12,6 +12,9 @@ const DEFAULTS = {
   startHidden: false,
   hardwareDecoding: true,
   window: { width: 1440, height: 900, maximized: false },
+  // File manager: Silo API key (encrypted when the keyring allows), the
+  // NAS-folder-to-Silo-path mappings used for rescans, and the last folder.
+  files: { apiKey: null, apiKeyEncrypted: false, mappings: [], lastDir: null, rescan: true },
 };
 
 class Store {
@@ -20,7 +23,12 @@ class Store {
     this.data = structuredClone(DEFAULTS);
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, "utf8"));
-      this.data = { ...this.data, ...raw, window: { ...DEFAULTS.window, ...(raw.window || {}) } };
+      this.data = {
+        ...this.data,
+        ...raw,
+        window: { ...DEFAULTS.window, ...(raw.window || {}) },
+        files: { ...DEFAULTS.files, ...(raw.files || {}) },
+      };
       if (!Array.isArray(this.data.servers)) this.data.servers = [];
     } catch {
       // First run or unreadable file: keep defaults.

@@ -28,6 +28,17 @@ finish-args:
   - --own-name=org.mpris.MediaPlayer2.chromium.*
   # Downloads (subtitles, ebooks) go through the file-chooser portal
   - --env=GTK_USE_PORTAL=1
+  # File manager: NAS shares mounted on this computer (e.g. /mnt/nas) and
+  # GNOME/KDE network mounts. Add other places with Flatseal or
+  # `flatpak override --user --filesystem=/path io.github.zymphad.Zephyr`.
+  - --filesystem=/mnt
+  - --filesystem=/media
+  - --filesystem=/run/media
+  - --filesystem=xdg-run/gvfs
+  # Keyring for the encrypted Silo API key (KWallet on Plasma, Secret Service elsewhere)
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.kwalletd5
+  - --talk-name=org.kde.kwalletd6
 modules:
   - name: zephyr
     buildsystem: simple

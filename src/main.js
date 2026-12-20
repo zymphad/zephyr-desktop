@@ -24,6 +24,7 @@ const {
 } = require("electron");
 const path = require("node:path");
 const { Store } = require("./store");
+const fileManager = require("./filemanager");
 
 const APP_ID = "io.github.zymphad.Zephyr";
 const APP_NAME = "Zephyr";
@@ -68,6 +69,8 @@ let tray = null;
 let quitting = false;
 let currentServer = null;
 let wakeLock = null;
+/** @type {{ open: () => void } | null} */
+let files = null;
 
 // ── Server address handling ────────────────────────────────────────────────
 
@@ -361,6 +364,7 @@ function updateTrayMenu() {
         click: (item) => store.set("closeToTray", item.checked),
       },
       { type: "separator" },
+      { label: "File Manager", click: () => files?.open() },
       { label: "About Zephyr", click: showAbout },
       { label: "Quit", click: quit },
     ]),
@@ -384,6 +388,7 @@ function buildAppMenu() {
               if (url && /^https?:/.test(url)) shell.openExternal(url);
             },
           },
+          { label: "File Manager…", accelerator: "CmdOrCtrl+Shift+F", click: () => files?.open() },
           { type: "separator" },
           { label: "Close Window", accelerator: "CmdOrCtrl+W", click: () => focused()?.close() },
           { label: "Quit", accelerator: "CmdOrCtrl+Q", click: quit },
@@ -522,7 +527,10 @@ ipcMain.handle("silo:info", () => ({
 
 // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-app.on("second-instance", showWindow);
+app.on("second-instance", (_event, argv) => {
+  if (argv.includes("--files")) files?.open();
+  else showWindow();
+});
 app.on("before-quit", () => {
   quitting = true;
 });
@@ -538,9 +546,18 @@ app.whenReady().then(() => {
     callback(allowed.includes(permission) && !!currentServer && sameOrigin(origin, currentServer.url));
   });
 
+  files = fileManager.register({
+    store,
+    getServer: () => currentServer || store.lastServer(),
+    iconPath: ICON_PATH,
+    background: BG,
+    preload: path.join(__dirname, "preload.js"),
+  });
   createTray();
   buildAppMenu();
   createWindow();
+  // `zephyr --files` (also the launcher's "File Manager" action) opens it directly.
+  if (process.argv.includes("--files")) files.open();
 });
 
 // ── helpers ────────────────────────────────────────────────────────────────

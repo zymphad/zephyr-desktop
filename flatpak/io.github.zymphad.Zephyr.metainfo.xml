@@ -21,6 +21,7 @@
       <li>VA-API hardware video decoding</li>
       <li>Keeps the screen awake while something plays</li>
       <li>Close to tray, remembers window size and position</li>
+      <li>File manager for media on a mounted NAS share: delete and batch rename, then Silo rescans</li>
     </ul>
     <p>
       Zephyr is an independent client and is not made or endorsed by the Silo team.
@@ -45,6 +46,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.2.0" date="2026-12-20">
+      <description>
+        <p>New file manager: browse media folders on your NAS, move files to the Trash or delete them, and batch rename with a preview. Silo rescans the changed folder afterwards.</p>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-20">
       <description>
         <p>Updated for the latest Silo server (December 20, 2026) and Electron 45.8.2 security fixes.</p>

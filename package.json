@@ -1,7 +1,7 @@
 {
   "name": "zephyr",
   "productName": "Zephyr",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "description": "Zephyr, a Silo client for Linux",
   "main": "src/main.js",
   "author": "zymphad",
@@ -10,7 +10,8 @@
   "homepage": "https://github.com/zymphad/zephyr-desktop",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/store.js && node --check src/connect/connect.js && node --check src/about/about.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/store.js && node --check src/connect/connect.js && node --check src/about/about.js && node --check src/files/files.js && node --check src/files/rename.js",
     "dist:dir": "electron-builder --linux dir",
     "flatpak": "./flatpak/build.sh"
   },

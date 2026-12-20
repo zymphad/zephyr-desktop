@@ -1,0 +1,51 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const { preview, detectEpisode } = require("../src/files/rename.js");
+
+const names = (...n) => n.map((name) => ({ name }));
+
+test("find and replace keeps the extension", () => {
+  const [r] = preview(names("My.Show.720p.mkv"), { find: ".720p", replace: "" });
+  assert.equal(r.to, "My.Show.mkv");
+});
+
+test("regex replace with groups", () => {
+  const [r] = preview(names("show_s01e02_final.mkv"), { find: "_final$", replace: "", regex: true });
+  assert.equal(r.to, "show_s01e02.mkv");
+});
+
+test("episode template uses detected numbers", () => {
+  const rows = preview(names("show.s1e2.mkv", "show.1x10.mkv"), { template: "{show} - S{season:2}E{episode:2}", show: "The Show" });
+  assert.deepEqual(rows.map((r) => r.to), ["The Show - S01E02.mkv", "The Show - S01E10.mkv"]);
+});
+
+test("episode template falls back to the counter and a season", () => {
+  const rows = preview(names("a.mkv", "b.mkv"), { template: "{show} - S{season:2}E{episode:2}", show: "X", season: 3 });
+  assert.deepEqual(rows.map((r) => r.to), ["X - S03E01.mkv", "X - S03E02.mkv"]);
+});
+
+test("numbering with start, step and padding", () => {
+  const rows = preview(names("a.mp3", "b.mp3"), { template: "{n:3} {name}", start: 5, step: 5 });
+  assert.deepEqual(rows.map((r) => r.to), ["005 a.mp3", "010 b.mp3"]);
+});
+
+test("duplicates and invalid names are flagged", () => {
+  const rows = preview(names("a.mkv", "b.mkv"), { template: "same" });
+  assert.ok(rows.every((r) => r.error === "Duplicate name"));
+  const [bad] = preview(names("a.mkv"), { template: "a:b" });
+  assert.match(bad.error, /NAS/);
+  const [badRe] = preview(names("a.mkv"), { find: "(", regex: true });
+  assert.match(badRe.error, /Invalid pattern/);
+});
+
+test("case and dots", () => {
+  const [r] = preview(names("the.big.movie.2020.mkv"), { dotsToSpaces: true, caseMode: "title" });
+  assert.equal(r.to, "The Big Movie 2020.mkv");
+});
+
+test("detectEpisode", () => {
+  assert.deepEqual(detectEpisode("Show S02E05 x"), { season: 2, episode: 5 });
+  assert.deepEqual(detectEpisode("Show - Episode 7"), { season: null, episode: 7 });
+  assert.deepEqual(detectEpisode("Movie 2020"), { season: null, episode: null });
+});

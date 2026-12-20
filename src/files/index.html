@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+    <meta name="color-scheme" content="dark" />
+    <title>Zephyr File Manager</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="files.css" />
+  </head>
+  <body>
+    <div class="bars" aria-hidden="true"><span></span><span></span><span></span></div>
+    <header class="toolbar">
+      <button id="choose" class="btn primary" type="button" title="Choose a folder, such as your mounted NAS share">Choose Folder…</button>
+      <button id="up" class="btn icon" type="button" title="Up one folder" aria-label="Up one folder">↑</button>
+      <button id="refresh" class="btn icon" type="button" title="Refresh" aria-label="Refresh">⟳</button>
+      <nav id="crumbs" class="crumbs" aria-label="Current folder"></nav>
+      <input id="filter" class="filter" type="search" placeholder="Filter" aria-label="Filter files by name" />
+      <label class="toggle"><input id="hidden" type="checkbox" /> Hidden</label>
+      <button id="silo" class="btn" type="button">Silo Settings</button>
+    </header>
+
+    <main class="layout">
+      <section class="listing" aria-label="Files">
+        <div id="empty" class="empty">
+          <h2>Manage your media files</h2>
+          <p>Choose a folder to start. For a Terramaster or other NAS, use the folder where its share is mounted on this computer, such as <code>/mnt/nas</code>.</p>
+          <p class="muted">Network shares opened only inside Dolphin (smb://…) aren't real folders. Mount the share first (fstab or Dolphin's “Mount” on a KDE network share via kio-fuse).</p>
+        </div>
+        <table id="table" hidden>
+          <thead>
+            <tr>
+              <th class="check"><input id="select-all" type="checkbox" aria-label="Select all" /></th>
+              <th data-sort="name" class="sortable">Name</th>
+              <th data-sort="size" class="sortable num">Size</th>
+              <th data-sort="mtime" class="sortable date">Modified</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </section>
+
+      <aside id="rename-panel" class="panel" hidden aria-label="Batch rename">
+        <div class="panel-head">
+          <h2>Batch Rename</h2>
+          <button id="rename-close" class="btn icon" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="fields">
+          <label>Find <input id="r-find" type="text" placeholder="text or pattern" /></label>
+          <label>Replace with <input id="r-replace" type="text" placeholder="(empty removes it)" /></label>
+          <div class="row">
+            <label class="toggle"><input id="r-regex" type="checkbox" /> Regular expression</label>
+            <label class="toggle"><input id="r-case" type="checkbox" /> Match case</label>
+          </div>
+          <label>New name
+            <input id="r-template" type="text" value="{name}" spellcheck="false" />
+          </label>
+          <div class="presets">
+            <button type="button" class="chip" data-template="{name}">Keep name</button>
+            <button type="button" class="chip" data-template="{show} - S{season:2}E{episode:2}">Episodes</button>
+            <button type="button" class="chip" data-template="{n:2} - {name}">Number first</button>
+            <button type="button" class="chip" data-template="{name} ({n})">Number last</button>
+          </div>
+          <p class="hint">Tokens: <code>{name}</code> <code>{n}</code> <code>{n:3}</code> <code>{show}</code> <code>{season:2}</code> <code>{episode:2}</code> <code>{parent}</code>. Season and episode come from names like S01E02 or 1x02, otherwise from the counter.</p>
+          <div class="row">
+            <label>Show <input id="r-show" type="text" placeholder="Show name" /></label>
+            <label class="narrow">Season <input id="r-season" type="number" min="0" placeholder="1" /></label>
+          </div>
+          <div class="row">
+            <label class="narrow">Start <input id="r-start" type="number" value="1" /></label>
+            <label class="narrow">Step <input id="r-step" type="number" value="1" min="1" /></label>
+            <label>Case
+              <select id="r-casemode">
+                <option value="keep">Keep</option>
+                <option value="title">Title Case</option>
+                <option value="lower">lower case</option>
+                <option value="upper">UPPER CASE</option>
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <label class="toggle"><input id="r-dots" type="checkbox" /> Dots and underscores to spaces</label>
+            <label class="toggle"><input id="r-keepext" type="checkbox" checked /> Keep extension</label>
+          </div>
+        </div>
+        <div class="preview">
+          <h3>Preview <span id="r-summary" class="muted"></span></h3>
+          <ol id="r-preview"></ol>
+        </div>
+        <div class="panel-actions">
+          <button id="r-apply" class="btn primary" type="button">Rename</button>
+        </div>
+      </aside>
+    </main>
+
+    <footer id="actionbar" class="actionbar" hidden>
+      <span id="selection-count"></span>
+      <div class="spacer"></div>
+      <button id="act-rename" class="btn" type="button">Rename…</button>
+      <button id="act-trash" class="btn" type="button">Move to Trash</button>
+      <button id="act-delete" class="btn danger" type="button">Delete Permanently…</button>
+    </footer>
+
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+
+    <dialog id="silo-dialog">
+      <form method="dialog" id="silo-form">
+        <h2>Silo Settings</h2>
+        <p class="muted" id="silo-server"></p>
+        <label>Admin API key
+          <input id="s-key" type="password" placeholder="sa_… (leave blank to keep the saved key)" autocomplete="off" spellcheck="false" />
+        </label>
+        <p class="hint">Create one in Silo under <strong>Settings → API Keys</strong>. It needs admin rights to start library scans. It's stored encrypted with your system keyring when available.</p>
+        <label class="toggle"><input id="s-rescan" type="checkbox" checked /> Ask Silo to rescan after renaming or deleting</label>
+        <h3>Where your libraries are on this computer</h3>
+        <p class="hint">Silo sees your NAS through its own paths (for example <code>/media/movies</code> in Docker). Pick the matching folder on this computer so Zephyr can tell Silo exactly what to rescan.</p>
+        <button id="s-load" class="btn" type="button">Load Libraries from Silo</button>
+        <div id="s-mappings" class="mappings"></div>
+        <menu>
+          <button value="cancel" class="btn" type="submit">Cancel</button>
+          <button id="s-save" value="save" class="btn primary" type="submit">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <script src="rename.js"></script>
+    <script src="files.js"></script>
+  </body>
+</html>

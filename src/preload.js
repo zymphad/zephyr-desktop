@@ -11,5 +11,16 @@ if (location.protocol === "file:") {
     open: (id) => ipcRenderer.invoke("silo:open", id),
     remove: (id) => ipcRenderer.invoke("silo:remove", id),
     info: () => ipcRenderer.invoke("silo:info"),
+    files: {
+      state: () => ipcRenderer.invoke("files:state"),
+      pickFolder: (start) => ipcRenderer.invoke("files:pickFolder", start),
+      list: (dir) => ipcRenderer.invoke("files:list", dir),
+      trash: (paths) => ipcRenderer.invoke("files:trash", paths),
+      delete: (paths) => ipcRenderer.invoke("files:delete", paths),
+      rename: (dir, pairs) => ipcRenderer.invoke("files:rename", dir, pairs),
+      saveSilo: (opts) => ipcRenderer.invoke("files:saveSilo", opts),
+      libraries: () => ipcRenderer.invoke("files:libraries"),
+      scan: (paths) => ipcRenderer.invoke("files:scan", paths),
+    },
   });
 }

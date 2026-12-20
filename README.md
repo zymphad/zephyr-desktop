@@ -27,6 +27,26 @@ server ships them. On top of that it adds what a browser tab can't:
 - Window size and position remembered, single instance, fullscreen on <kbd>F11</kbd>.
 - Links that leave your server open in your normal browser.
 
+## File manager
+
+**File → File Manager…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>, the tray menu, or the launcher's
+*File Manager* action) opens a manager for media files on a folder this computer can reach, such
+as a Terramaster or other NAS share mounted at `/mnt/nas`.
+
+- Browse folders, sort by name, size or date, filter, show hidden files.
+- Select with click, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or <kbd>Ctrl</kbd>+<kbd>A</kbd>.
+- **Move to Trash** (<kbd>Delete</kbd>) or **Delete Permanently** (<kbd>Shift</kbd>+<kbd>Delete</kbd>, asks first).
+  Some NAS shares have no Trash folder; use Delete Permanently there.
+- **Batch rename** (<kbd>F2</kbd>) with a live preview: find/replace (plain or regex), a name template
+  with `{name}`, `{n:2}`, `{show}`, `{season:2}`, `{episode:2}`, `{parent}`, case changes, and dots to
+  spaces. Duplicate names, names a NAS refuses and overwrites are blocked before anything changes.
+- **Silo rescans what changed.** In *Silo Settings*, paste an admin API key (Silo → Settings → API
+  Keys), load your libraries and pick where each library folder is on this computer. Zephyr then
+  asks Silo to rescan just that folder after a rename or delete.
+
+The Flatpak can reach `/mnt`, `/media` and `/run/media`. For a share mounted elsewhere:
+`flatpak override --user --filesystem=/path/to/share io.github.zymphad.Zephyr`.
+
 ## Install on CachyOS
 
 ### From a release / CI build

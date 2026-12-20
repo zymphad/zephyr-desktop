@@ -11,3 +11,8 @@ Keywords=zephyr;silo;media;movies;series;tv;music;audiobooks;podcasts;player;
 StartupNotify=true
 StartupWMClass=zephyr
 SingleMainWindow=true
+Actions=files;
+
+[Desktop Action files]
+Name=File Manager
+Exec=zephyr --files

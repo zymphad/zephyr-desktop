@@ -1,0 +1,134 @@
+// Batch-rename rules for Zephyr's file manager. Pure functions, shared by the
+// file manager page (as a classic script) and the unit tests (as CommonJS).
+"use strict";
+
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.ZephyrRename = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  const INVALID = /[\/\0]/; // what Linux forbids in a file name
+  const SMB_UNSAFE = /[\\:*?"<>|]/; // what an SMB/NAS share usually refuses
+
+  function splitExt(name, isDir) {
+    if (isDir) return { base: name, ext: "" };
+    const i = name.lastIndexOf(".");
+    if (i <= 0) return { base: name, ext: "" };
+    return { base: name.slice(0, i), ext: name.slice(i) };
+  }
+
+  /** Natural sort: "Ep 2" before "Ep 10". */
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  function naturalCompare(a, b) {
+    return collator.compare(a, b);
+  }
+
+  /** Finds a season/episode number in a file name: S01E02, s1e2, 1x02. */
+  function detectEpisode(name) {
+    let m = /\bS(\d{1,3})[ ._-]?E(\d{1,4})/i.exec(name);
+    if (m) return { season: Number(m[1]), episode: Number(m[2]) };
+    m = /\b(\d{1,2})x(\d{1,3})\b/i.exec(name);
+    if (m) return { season: Number(m[1]), episode: Number(m[2]) };
+    m = /\bE(?:p(?:isode)?)?[ ._-]?(\d{1,4})\b/i.exec(name);
+    if (m) return { season: null, episode: Number(m[1]) };
+    return { season: null, episode: null };
+  }
+
+  function pad(value, width) {
+    if (value === null || value === undefined || value === "") return "";
+    const s = String(value);
+    return width ? s.padStart(width, "0") : s;
+  }
+
+  function titleCase(s) {
+    return s.toLowerCase().replace(/(^|[\s._\-(\[])(\p{L})/gu, (_, sep, ch) => sep + ch.toUpperCase());
+  }
+
+  function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  /**
+   * Builds the new names.
+   * @param {{name: string, isDir?: boolean}[]} files  in the order numbering should follow
+   * @param {object} rules
+   *   find, replace, regex (bool), matchCase (bool)
+   *   template: e.g. "{name}", "{show} - S{season:2}E{episode:2}", "Track {n:2} - {name}"
+   *   start, step: counter for {n} (defaults 1, 1)
+   *   show: text for {show}; season: fallback season number
+   *   caseMode: "keep" | "lower" | "upper" | "title"
+   *   keepExt (default true): keep the original extension
+   *   spacesToDots / dotsToSpaces (bool)
+   * @returns {{from: string, to: string, error?: string, changed: boolean}[]}
+   */
+  function preview(files, rules) {
+    const r = { template: "{name}", start: 1, step: 1, caseMode: "keep", keepExt: true, ...rules };
+    let findRe = null;
+    let ruleError = null;
+    if (r.find) {
+      try {
+        const flags = r.matchCase ? "g" : "gi";
+        findRe = new RegExp(r.regex ? r.find : escapeRegExp(r.find), flags + "u");
+      } catch (err) {
+        ruleError = `Invalid pattern: ${err.message}`;
+      }
+    }
+
+    const out = files.map((file, index) => {
+      const { base, ext } = splitExt(file.name, file.isDir);
+      let stem = r.keepExt ? base : file.name;
+      if (findRe) stem = stem.replace(findRe, r.replace ?? "");
+      if (r.dotsToSpaces) stem = stem.replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
+      if (r.spacesToDots) stem = stem.replace(/\s+/g, ".");
+
+      const ep = detectEpisode(file.name);
+      const counter = Number(r.start) + index * Number(r.step || 1);
+      const season = ep.season ?? (r.season !== undefined && r.season !== "" ? Number(r.season) : null);
+      const episode = ep.episode ?? counter;
+      const tokens = {
+        name: stem,
+        n: counter,
+        season,
+        episode,
+        show: r.show ?? "",
+        parent: file.parent ?? "",
+        ext: ext.replace(/^\./, ""),
+      };
+      let next = String(r.template || "{name}").replace(/\{(\w+)(?::(\d{1,2}))?\}/g, (whole, key, width) =>
+        key in tokens ? pad(tokens[key], width ? Number(width) : 0) : whole,
+      );
+
+      if (r.caseMode === "lower") next = next.toLowerCase();
+      else if (r.caseMode === "upper") next = next.toUpperCase();
+      else if (r.caseMode === "title") next = titleCase(next);
+      next = next.trim();
+      if (r.keepExt) next += ext;
+
+      let error = ruleError || null;
+      if (!error) {
+        if (!next || next === "." || next === "..") error = "Empty name";
+        else if (INVALID.test(next)) error = "Contains / ";
+        else if (SMB_UNSAFE.test(next)) error = 'NAS shares refuse \\ : * ? " < > |';
+        else if (Buffer_byteLength(next) > 255) error = "Name too long";
+      }
+      return { from: file.name, to: next, changed: next !== file.name, error };
+    });
+
+    // Two files may not end up with the same name.
+    const seen = new Map();
+    for (const row of out) {
+      const key = row.to;
+      if (seen.has(key)) {
+        row.error = row.error || "Duplicate name";
+        seen.get(key).error = seen.get(key).error || "Duplicate name";
+      } else seen.set(key, row);
+    }
+    return out;
+  }
+
+  function Buffer_byteLength(s) {
+    return new TextEncoder().encode(s).length;
+  }
+
+  return { preview, detectEpisode, naturalCompare, splitExt };
+});
