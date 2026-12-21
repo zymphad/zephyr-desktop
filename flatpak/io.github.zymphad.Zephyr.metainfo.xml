@@ -46,9 +46,15 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
-    <release version="0.2.0" date="2026-12-20">
+    <release version="0.2.0" date="2026-12-21">
       <description>
-        <p>New "Open File Source" entry next to Match Item on show and movie pages: it opens the title's files on your NAS in a file manager where you can move them to the Trash, delete them, or batch rename them with a preview. Silo rescans the changed folder afterwards.</p>
+        <p>A file manager built into Zephyr. "Open File Source", next to Match Item in a show or movie's menu, opens the title's files on your NAS inside the app.</p>
+        <ul>
+          <li>Connects to NAS shares over SMB itself and matches Silo libraries to them automatically</li>
+          <li>Batch rename with a preview and title, year, S01E01, TVDB, TMDB and IMDb tokens</li>
+          <li>Type column, and a Select menu to pick files by type or name pattern</li>
+          <li>Delete or trash files; Silo rescans the changed folder afterwards</li>
+        </ul>
       </description>
     </release>
     <release version="0.1.6" date="2026-12-20">
