@@ -14,14 +14,18 @@ if (location.protocol === "file:") {
     info: () => ipcRenderer.invoke("silo:info"),
     files: {
       state: () => ipcRenderer.invoke("files:state"),
-      pickFolder: (start) => ipcRenderer.invoke("files:pickFolder", start),
+      places: () => ipcRenderer.invoke("files:places"),
       list: (dir) => ipcRenderer.invoke("files:list", dir),
       trash: (paths) => ipcRenderer.invoke("files:trash", paths),
       delete: (paths) => ipcRenderer.invoke("files:delete", paths),
       rename: (dir, pairs) => ipcRenderer.invoke("files:rename", dir, pairs),
+      nasAdd: (cfg) => ipcRenderer.invoke("files:nasAdd", cfg),
+      nasRemove: (id) => ipcRenderer.invoke("files:nasRemove", id),
       saveSilo: (opts) => ipcRenderer.invoke("files:saveSilo", opts),
       libraries: () => ipcRenderer.invoke("files:libraries"),
+      autoMatch: () => ipcRenderer.invoke("files:autoMatch"),
       scan: (paths) => ipcRenderer.invoke("files:scan", paths),
+      close: () => ipcRenderer.invoke("files:close"),
       pendingReveal: () => ipcRenderer.invoke("files:pendingReveal"),
       onReveal: (cb) => ipcRenderer.on("files:reveal", (_e, reveal) => cb(reveal)),
     },
@@ -30,27 +34,48 @@ if (location.protocol === "file:") {
   addOpenFileSource();
 }
 
-// ── "Open File Source" on Silo's show and movie pages ───────────────────────
-// Silo's item page (/item/:id) has an overflow menu with "Match Item" (the
-// search icon) for admins and metadata curators. Zephyr adds its own entry
-// right after it, styled like its neighbours, that opens the item's files
-// in Zephyr's file manager.
+// ── "Open File Source" in Silo's item menus ─────────────────────────────────
+// Wherever Silo shows "Match Item" (the search icon) to admins and metadata
+// curators, on a show or movie page and in the ⋮ menu on posters, Zephyr adds
+// its own entry right after it, styled like its neighbours, that opens the
+// item's files in Zephyr's file manager.
 function addOpenFileSource() {
   const MARK = "data-zephyr-open-source";
   const FOLDER_ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" class="size-4"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>';
 
-  function itemId() {
-    const m = /^\/item\/([^/?#]+)/.exec(location.pathname);
-    return m ? decodeURIComponent(m[1]) : null;
-  }
+  const ITEM_HREF = /^\/item\/([^/?#]+)/;
 
-  function itemTitle() {
+  function pageItem() {
+    const m = ITEM_HREF.exec(location.pathname);
+    if (!m) return null;
     const h1 = document.querySelector("main h1, h1");
-    return (h1 && h1.textContent.trim()) || document.title.replace(/\s*[—-]\s*Silo$/, "");
+    const title = (h1 && h1.textContent.trim()) || document.title.replace(/\s*[—-]\s*Silo$/, "");
+    return { id: decodeURIComponent(m[1]), title };
   }
 
-  function inject(matchButton) {
+  /** The item a poster's ⋮ menu belongs to: its trigger sits inside the card, next to the card's link. */
+  function cardItem(menuItem) {
+    const menu = menuItem.closest('[role="menu"]');
+    if (!menu || !menu.id) return null;
+    const trigger = document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`);
+    // Stay within the card: a few levels up from the ⋮ button. On a show or
+    // movie page the menu's button is far from any poster, so this finds
+    // nothing there and the page's own item is used instead.
+    let depth = 0;
+    for (let el = trigger?.parentElement; el && el !== document.body && depth < 6; el = el.parentElement, depth++) {
+      const link = el.querySelector('a[href^="/item/"]');
+      if (!link) continue;
+      const m = ITEM_HREF.exec(new URL(link.href, location.href).pathname);
+      if (!m) return null;
+      const img = el.querySelector("img[alt]");
+      const title = (link.getAttribute("aria-label") || link.textContent || img?.alt || "").trim();
+      return { id: decodeURIComponent(m[1]), title };
+    }
+    return null;
+  }
+
+  function inject(matchButton, item) {
     if (matchButton.nextElementSibling?.hasAttribute(MARK)) return;
     const btn = document.createElement("button");
     btn.type = "button";
@@ -59,20 +84,23 @@ function addOpenFileSource() {
     btn.className = matchButton.className;
     btn.innerHTML = FOLDER_ICON;
     btn.append(document.createTextNode("Open File Source"));
-    btn.addEventListener("click", () => {
-      const id = itemId();
+    btn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
       // Close Silo's menu the way it closes itself on Escape.
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      if (id) ipcRenderer.invoke("files:openItem", id, itemTitle()).catch(() => {});
+      ipcRenderer.invoke("files:openItem", item.id, item.title).catch(() => {});
     });
     matchButton.after(btn);
   }
 
   function scan() {
-    if (!itemId()) return;
     for (const el of document.querySelectorAll('[role="menuitem"]')) {
-      if (el.hasAttribute(MARK)) continue;
-      if (el.querySelector("svg.lucide-search")) inject(el);
+      if (el.hasAttribute(MARK) || !el.querySelector("svg.lucide-search")) continue;
+      // A poster's ⋮ menu is a Radix dropdown and belongs to its card; the
+      // show/movie page's own menu is not, and belongs to the page's title.
+      const item = el.closest('[data-slot="dropdown-menu-content"]') ? cardItem(el) : pageItem();
+      if (item) inject(el, item);
     }
   }
 

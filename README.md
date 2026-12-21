@@ -29,25 +29,36 @@ server ships them. On top of that it adds what a browser tab can't:
 
 ## File manager
 
-On a show or movie page, open the **⋯** menu and choose **Open File Source** (right under
-*Match Item*, so it appears for admins and metadata curators). Zephyr asks Silo for that title's
-files and opens them, already selected, in its file manager. You can also open the manager from
-**File → File Manager…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>, the tray menu, or the launcher's
-*File Manager* action) opens a manager for media files on a folder this computer can reach, such
-as a Terramaster or other NAS share mounted at `/mnt/nas`.
+Zephyr has its own file manager built into the window. It does not open Dolphin or any other app,
+and it talks to your NAS over SMB by itself, so nothing has to be mounted.
+
+On a show or movie, open the **⋮** menu (on the poster or on the title's page) and choose
+**Open File Source**, right under *Match Item*. Zephyr asks Silo for that title's files and shows
+them, already selected, in the file manager. **← Back to Silo** or <kbd>Esc</kbd> returns to the player.
+You can also open it from **File → File Manager…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>), the tray
+menu or the launcher's *File Manager* action.
+
+One-time setup:
+
+1. **Silo Settings**: paste an admin API key (Silo → Settings → API Keys).
+2. **Connect to NAS**: the NAS address (for example `192.168.1.20`), the shared folder (for example
+   `Media`), and your NAS user name and password. The password is kept encrypted on this computer.
+3. **Match Automatically** in Silo Settings pairs each Silo library folder (such as
+   `/Volume1/Media/TV`) with the same folder on the NAS share. You can also pick one with **Browse…**.
+
+What you can do:
 
 - Browse folders, sort by name, size or date, filter, show hidden files.
 - Select with click, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or <kbd>Ctrl</kbd>+<kbd>A</kbd>.
-- **Move to Trash** (<kbd>Delete</kbd>) or **Delete Permanently** (<kbd>Shift</kbd>+<kbd>Delete</kbd>, asks first).
-  Some NAS shares have no Trash folder; use Delete Permanently there.
+- **Delete** asks first. Files deleted over SMB are gone for good unless the NAS Recycle Bin is on
+  for that share (TOS → Control Panel → Shared Folder). Folders on this computer can use **Move to Trash**.
 - **Batch rename** (<kbd>F2</kbd>) with a live preview: find/replace (plain or regex), a name template
   with `{name}`, `{n:2}`, `{show}`, `{season:2}`, `{episode:2}`, `{parent}`, case changes, and dots to
   spaces. Duplicate names, names a NAS refuses and overwrites are blocked before anything changes.
-- **Silo rescans what changed.** In *Silo Settings*, paste an admin API key (Silo → Settings → API
-  Keys), load your libraries and pick where each library folder is on this computer. Zephyr then
-  asks Silo to rescan just that folder after a rename or delete.
+- **Silo rescans what changed.** After a rename or delete, Zephyr asks Silo to rescan just that folder.
 
-The Flatpak can reach `/mnt`, `/media` and `/run/media`. For a share mounted elsewhere:
+Folders mounted on this computer (`/mnt`, `/media`, `/run/media`, GVFS) are listed under
+*On This Computer* too. For a mount elsewhere:
 `flatpak override --user --filesystem=/path/to/share io.github.zymphad.Zephyr`.
 
 ## Install on CachyOS

@@ -12,7 +12,8 @@ const state = {
   sort: { key: "name", desc: false },
   showHidden: false,
   filter: "",
-  silo: { hasApiKey: false, rescan: true, mappings: [], server: null },
+  silo: { hasApiKey: false, rescan: true, mappings: [], nas: [], server: null },
+  places: { libraries: [], nas: [], mounts: [] },
   lastClicked: null,
 };
 
@@ -43,9 +44,7 @@ function formatSize(bytes) {
 }
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-function formatDate(ms) {
-  return ms ? dateFmt.format(new Date(ms)) : "";
-}
+const formatDate = (ms) => (ms ? dateFmt.format(new Date(ms)) : "");
 
 function fileIcon(e) {
   if (e.isDir) return "📁";
@@ -55,8 +54,19 @@ function fileIcon(e) {
   if (["srt", "ass", "ssa", "vtt", "sub", "idx"].includes(ext)) return "💬";
   if (["jpg", "jpeg", "png", "webp", "gif"].includes(ext)) return "🖼️";
   if (["epub", "pdf", "cbz", "cbr", "mobi", "azw3"].includes(ext)) return "📖";
-  if (["nfo", "txt", "xml", "json"].includes(ext)) return "📄";
   return "📄";
+}
+
+/** Splits a location into crumbs: "smb://nas/Media/TV" → [nas · Media, TV]. */
+function crumbsOf(loc) {
+  const m = /^smb:\/\/([^/]+)\/([^/]+)(\/.*)?$/i.exec(loc);
+  if (m) {
+    const root = `smb://${m[1]}/${m[2]}`;
+    const parts = (m[3] || "").split("/").filter(Boolean);
+    return [{ label: `${m[2]} on ${m[1]}`, loc: root }, ...parts.map((p, i) => ({ label: p, loc: `${root}/${parts.slice(0, i + 1).join("/")}` }))];
+  }
+  const parts = loc.split("/").filter(Boolean);
+  return [{ label: "/", loc: "/" }, ...parts.map((p, i) => ({ label: p, loc: "/" + parts.slice(0, i + 1).join("/") }))];
 }
 
 function visibleEntries() {
@@ -65,53 +75,136 @@ function visibleEntries() {
   const { key, desc } = state.sort;
   list.sort((a, b) => {
     if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-    let c;
-    if (key === "name") c = naturalCompare(a.name, b.name);
-    else c = (a[key] ?? -1) - (b[key] ?? -1) || naturalCompare(a.name, b.name);
+    const c = key === "name" ? naturalCompare(a.name, b.name) : (a[key] ?? -1) - (b[key] ?? -1) || naturalCompare(a.name, b.name);
     return desc ? -c : c;
   });
   return list;
 }
 
 /** Selected entries in the order shown, which is the order renaming numbers them. */
-function selectedEntries() {
-  return visibleEntries().filter((e) => state.selected.has(e.path));
+const selectedEntries = () => visibleEntries().filter((e) => state.selected.has(e.path));
+
+// ── places sidebar ────────────────────────────────────────────────────────
+
+function placeButton(label, sub, loc) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "place";
+  b.title = loc;
+  b.dataset.loc = loc;
+  b.textContent = label;
+  if (sub) {
+    const s = document.createElement("small");
+    s.textContent = sub;
+    b.append(s);
+  }
+  b.addEventListener("click", () => load(loc));
+  return b;
 }
 
-// ── rendering ─────────────────────────────────────────────────────────────
+function renderPlaces() {
+  const { libraries, nas, mounts } = state.places;
+  const fill = (id, items, empty) => {
+    const ul = $(id);
+    ul.replaceChildren();
+    if (!items.length) {
+      const li = document.createElement("li");
+      li.className = "none";
+      li.textContent = empty;
+      ul.append(li);
+    }
+    for (const it of items) ul.append(it);
+  };
+  fill(
+    "places-libraries",
+    libraries.map((l) => {
+      const li = document.createElement("li");
+      li.append(placeButton(l.label, l.location.replace(/^smb:\/\//, ""), l.location));
+      return li;
+    }),
+    "Not matched yet: open Silo Settings.",
+  );
+  fill(
+    "places-nas",
+    nas.map((n) => {
+      const li = document.createElement("li");
+      const forget = document.createElement("button");
+      forget.type = "button";
+      forget.className = "forget";
+      forget.textContent = "✕";
+      forget.title = `Forget ${n.label}`;
+      forget.addEventListener("click", async () => {
+        await api.nasRemove(n.id);
+        await refreshPlaces();
+      });
+      li.append(placeButton(n.label, "SMB", n.location), forget);
+      return li;
+    }),
+    "None connected.",
+  );
+  fill(
+    "places-mounts",
+    mounts.map((m) => {
+      const li = document.createElement("li");
+      li.append(placeButton(m.location.split("/").pop() || m.location, m.label, m.location));
+      return li;
+    }),
+    "No mounted shares found.",
+  );
+  markActivePlace();
+}
+
+function markActivePlace() {
+  let best = null;
+  for (const b of document.querySelectorAll(".places .place")) {
+    b.classList.remove("active");
+    const loc = b.dataset.loc;
+    if (state.dir && (state.dir === loc || state.dir.startsWith(loc.replace(/\/$/, "") + "/")) && (!best || loc.length > best.dataset.loc.length)) best = b;
+  }
+  best?.classList.add("active");
+}
+
+async function refreshPlaces() {
+  try {
+    state.places = await api.places();
+  } catch (err) {
+    toast(cleanError(err), "error");
+  }
+  renderPlaces();
+}
+
+// ── listing ───────────────────────────────────────────────────────────────
 
 function renderCrumbs() {
   const nav = $("crumbs");
   nav.replaceChildren();
   if (!state.dir) return;
-  const parts = state.dir.split("/").filter(Boolean);
-  const mk = (label, target) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = label;
-    b.title = target;
-    b.addEventListener("click", () => load(target));
-    return b;
-  };
-  nav.append(mk("/", "/"));
-  parts.forEach((p, i) => {
+  crumbsOf(state.dir).forEach((c, i) => {
     if (i > 0) {
       const s = document.createElement("span");
       s.className = "sep";
       s.textContent = "/";
       nav.append(s);
     }
-    nav.append(mk(p, "/" + parts.slice(0, i + 1).join("/")));
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = c.label;
+    b.title = c.loc;
+    b.addEventListener("click", () => load(c.loc));
+    nav.append(b);
   });
   nav.scrollLeft = nav.scrollWidth;
 }
 
 function render() {
   renderCrumbs();
+  markActivePlace();
   $("empty").hidden = !!state.dir;
   $("table").hidden = !state.dir;
   $("up").disabled = !state.parent;
   $("refresh").disabled = !state.dir;
+  const onNas = state.dir?.startsWith("smb://");
+  $("act-trash").hidden = !!onNas; // a NAS share has no desktop Trash
 
   for (const th of document.querySelectorAll("th.sortable")) {
     th.classList.toggle("sorted", th.dataset.sort === state.sort.key);
@@ -124,7 +217,6 @@ function render() {
   for (const e of list) {
     const tr = document.createElement("tr");
     tr.className = `${e.isDir ? "dir" : "file"}${e.hidden ? " hidden-file" : ""}${state.selected.has(e.path) ? " selected" : ""}`;
-    tr.dataset.path = e.path;
 
     const tdCheck = document.createElement("td");
     tdCheck.className = "check";
@@ -146,10 +238,12 @@ function render() {
     const a = document.createElement("a");
     a.textContent = e.name;
     a.title = e.name;
-    if (e.isDir) a.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      load(e.path);
-    });
+    if (e.isDir) {
+      a.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        load(e.path);
+      });
+    }
     tdName.append(ico, a);
 
     const tdSize = document.createElement("td");
@@ -200,9 +294,8 @@ function toggleSelect(entry, range, additive) {
   render();
 }
 
-// ── loading ───────────────────────────────────────────────────────────────
-
 async function load(dir, keepSelection = false) {
+  $("loading").hidden = false;
   try {
     const res = await api.list(dir);
     const changedDir = res.dir !== state.dir;
@@ -216,8 +309,12 @@ async function load(dir, keepSelection = false) {
     }
     if (changedDir) $("filter").value = state.filter = "";
     render();
+    return true;
   } catch (err) {
-    toast(`Couldn't open ${dir}: ${cleanError(err)}`, "error");
+    toast(`Couldn't open ${dir}: ${cleanError(err)}`, "error", 9000);
+    return false;
+  } finally {
+    $("loading").hidden = true;
   }
 }
 
@@ -228,7 +325,7 @@ async function rescanAfterChange(dir) {
   try {
     const { results, unmapped } = await api.scan([dir]);
     if (unmapped.length) {
-      toast("Silo wasn't asked to rescan: this folder isn't matched to a Silo library yet. Set it up in Silo Settings.", "info", 9000);
+      toast("Silo wasn't asked to rescan: this folder isn't matched to a Silo library. Open Silo Settings → Match Automatically.", "info", 9000);
       return;
     }
     const failed = results.filter((r) => !r.ok);
@@ -239,29 +336,48 @@ async function rescanAfterChange(dir) {
   }
 }
 
-// ── actions ───────────────────────────────────────────────────────────────
+// ── delete / trash ────────────────────────────────────────────────────────
+
+function confirmDialog(title, body, okLabel) {
+  return new Promise((resolve) => {
+    const dlg = $("confirm-dialog");
+    $("confirm-title").textContent = title;
+    $("confirm-body").textContent = body;
+    $("confirm-ok").textContent = okLabel;
+    dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true });
+    dlg.returnValue = "";
+    dlg.showModal();
+  });
+}
 
 async function trashSelected() {
   const paths = [...state.selected];
   if (!paths.length) return;
+  if (state.dir.startsWith("smb://")) return deleteSelected();
   const res = await api.trash(paths);
   if (res.done.length) toast(`Moved ${res.done.length} item${res.done.length === 1 ? "" : "s"} to the Trash.`, "ok");
-  if (res.failed.length) {
-    toast(
-      `${res.failed.length} item${res.failed.length === 1 ? "" : "s"} couldn't go to the Trash (${res.failed[0].error}).\nSome NAS shares have no Trash: use “Delete Permanently” for those.`,
-      "error",
-      10000,
-    );
-  }
+  if (res.failed.length) toast(`${res.failed.length} couldn't go to the Trash: ${res.failed[0].error}`, "error", 10000);
   await load(state.dir, true);
   if (res.done.length) rescanAfterChange(state.dir);
 }
 
 async function deleteSelected() {
-  const paths = [...state.selected];
-  if (!paths.length) return;
-  const res = await api.delete(paths);
-  if (res.cancelled) return;
+  const entries = selectedEntries();
+  if (!entries.length) return;
+  const names = entries.slice(0, 8).map((e) => `• ${e.name}${e.isDir ? "/" : ""}`).join("\n");
+  const more = entries.length > 8 ? `\n…and ${entries.length - 8} more` : "";
+  const nasNote = state.dir.startsWith("smb://")
+    ? "\n\nThis deletes them on the NAS. If the share's Recycle Bin is on in TOS, they go there; otherwise this can't be undone."
+    : "\n\nThis can't be undone.";
+  const folders = entries.some((e) => e.isDir) ? " Folders are deleted with everything inside them." : "";
+  const ok = await confirmDialog(
+    `Delete ${entries.length} item${entries.length === 1 ? "" : "s"}?`,
+    `${names}${more}${nasNote}${folders}`,
+    "Delete",
+  );
+  if (!ok) return;
+  $("loading").hidden = false;
+  const res = await api.delete(entries.map((e) => e.path));
   if (res.done.length) toast(`Deleted ${res.done.length} item${res.done.length === 1 ? "" : "s"}.`, "ok");
   if (res.failed.length) toast(`Couldn't delete ${res.failed.length}: ${res.failed[0].error}`, "error", 10000);
   await load(state.dir, true);
@@ -339,10 +455,7 @@ async function applyRename() {
   if (!rows.length || rows.some((r) => r.error)) return;
   $("r-apply").disabled = true;
   try {
-    const results = await api.rename(
-      state.dir,
-      rows.map((r) => ({ from: r.from, to: r.to })),
-    );
+    const results = await api.rename(state.dir, rows.map((r) => ({ from: r.from, to: r.to })));
     const ok = results.filter((r) => r.ok);
     const bad = results.filter((r) => !r.ok);
     if (ok.length) toast(`Renamed ${ok.length} item${ok.length === 1 ? "" : "s"}.`, "ok");
@@ -358,6 +471,102 @@ async function applyRename() {
   }
 }
 
+// ── connect to NAS ────────────────────────────────────────────────────────
+
+function openNas() {
+  $("nas-error").hidden = true;
+  $("nas-pass").value = "";
+  $("nas-dialog").showModal();
+  $("nas-host").focus();
+}
+
+async function connectNas(event) {
+  if (event.submitter?.value !== "connect") return;
+  event.preventDefault(); // keep the dialog open until the NAS answers
+  const btn = $("nas-connect");
+  btn.disabled = true;
+  btn.textContent = "Connecting…";
+  $("nas-error").hidden = true;
+  try {
+    const { location } = await api.nasAdd({
+      host: $("nas-host").value,
+      share: $("nas-share").value,
+      username: $("nas-user").value,
+      password: $("nas-pass").value,
+      domain: $("nas-domain").value,
+    });
+    $("nas-dialog").close();
+    toast(`Connected to ${location.replace(/^smb:\/\//, "")}.`, "ok");
+    await refreshPlaces();
+    await load(location);
+    if (state.silo.hasApiKey && !state.places.libraries.length) openSilo(true);
+  } catch (err) {
+    $("nas-error").textContent = cleanError(err);
+    $("nas-error").hidden = false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Connect";
+  }
+}
+
+// ── Zephyr's folder browser ───────────────────────────────────────────────
+
+function browseFolder(start) {
+  return new Promise((resolve) => {
+    const dlg = $("browse-dialog");
+    let current = null;
+    let parent = null;
+
+    const show = async (loc) => {
+      const list = $("browse-list");
+      list.replaceChildren();
+      try {
+        const res = await api.list(loc);
+        current = res.dir;
+        parent = res.parent;
+        $("browse-path").textContent = current;
+        const dirs = res.entries.filter((e) => e.isDir && !e.hidden).sort((a, b) => naturalCompare(a.name, b.name));
+        if (!dirs.length) {
+          const li = document.createElement("li");
+          li.className = "none";
+          li.textContent = "No folders here.";
+          list.append(li);
+        }
+        for (const d of dirs) {
+          const li = document.createElement("li");
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = `📁 ${d.name}`;
+          b.addEventListener("click", () => show(d.path));
+          li.append(b);
+          list.append(li);
+        }
+      } catch (err) {
+        $("browse-path").textContent = `${loc}: ${cleanError(err)}`;
+      }
+      $("browse-up").disabled = !parent;
+      $("browse-ok").disabled = !current;
+    };
+
+    const places = $("browse-places");
+    places.replaceChildren();
+    for (const p of [...state.places.nas, ...state.places.mounts]) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.textContent = p.label;
+      chip.addEventListener("click", () => show(p.location));
+      places.append(chip);
+    }
+    $("browse-up").onclick = () => parent && show(parent);
+    dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok" ? current : null), { once: true });
+    dlg.returnValue = "";
+    dlg.showModal();
+    const first = start || state.places.nas[0]?.location || state.places.mounts[0]?.location || "/";
+    show(first);
+  });
+}
+
 // ── Silo settings dialog ─────────────────────────────────────────────────
 
 function mappingRow(m) {
@@ -369,97 +578,114 @@ function mappingRow(m) {
   strong.textContent = m.library || "Library folder";
   const code = document.createElement("code");
   code.textContent = m.server;
+  code.title = "Where Silo sees this library";
   lib.append(strong, code);
   const input = document.createElement("input");
   input.type = "text";
-  input.placeholder = "Same folder on this computer, e.g. /mnt/nas/Movies";
-  input.value = m.local || "";
+  input.placeholder = "Not found yet: Browse… or connect the NAS share";
+  input.value = m.location || "";
   input.dataset.server = m.server;
   input.dataset.library = m.library || "";
   const pick = document.createElement("button");
   pick.type = "button";
   pick.className = "btn";
-  pick.textContent = "Choose…";
+  pick.textContent = "Browse…";
   pick.addEventListener("click", async () => {
-    const dir = await api.pickFolder(input.value || state.dir || undefined);
+    const dir = await browseFolder(input.value || undefined);
     if (dir) input.value = dir;
   });
   wrap.append(lib, input, pick);
+  if (m.auto !== undefined) {
+    const note = document.createElement("div");
+    note.className = m.location ? "found" : "notfound";
+    note.textContent = m.location ? "✓ Found on your NAS" : "Not found on a connected share";
+    wrap.append(note);
+  }
   return wrap;
 }
 
 function renderMappings(mappings) {
-  const box = $("s-mappings");
-  box.replaceChildren(...mappings.map(mappingRow));
+  $("s-mappings").replaceChildren(...mappings.map(mappingRow));
 }
 
-async function openSilo() {
-  const s = await api.state();
-  state.silo = s;
-  $("silo-server").textContent = s.server ? `Server: ${s.server.name} (${s.server.url})` : "Connect to a Silo server in the main window first.";
-  $("s-key").value = "";
-  $("s-key").placeholder = s.hasApiKey ? "Saved. Type a new key to replace it, or leave blank." : "sa_…";
-  $("s-rescan").checked = s.rescan;
-  renderMappings(s.mappings.map((m) => ({ ...m })));
-  $("silo-dialog").showModal();
-}
-
-async function loadLibraries() {
-  const btn = $("s-load");
+async function autoMatch() {
+  const btn = $("s-match");
   btn.disabled = true;
-  btn.textContent = "Loading…";
+  btn.textContent = "Matching…";
   try {
     const key = $("s-key").value.trim();
-    if (key) await api.saveSilo({ apiKey: key });
-    const libs = await api.libraries();
-    const existing = new Map(
-      [...$("s-mappings").querySelectorAll("input")].map((i) => [i.dataset.server, i.value]),
-    );
-    const rows = [];
-    for (const lib of libs) {
-      for (const p of lib.paths) rows.push({ server: p, library: `${lib.name} (${lib.type})`, local: existing.get(p) || "" });
+    if (key) {
+      await api.saveSilo({ apiKey: key });
+      state.silo = await api.state();
     }
-    renderMappings(rows);
+    const rows = await api.autoMatch();
+    renderMappings(rows.map((r) => ({ ...r, auto: true })));
+    const missing = rows.filter((r) => !r.location).length;
     if (!rows.length) toast("Silo returned no library folders.", "info");
+    else if (missing) toast(`${missing} librar${missing === 1 ? "y wasn't" : "ies weren't"} found. Connect the NAS share that holds ${missing === 1 ? "it" : "them"}, or use Browse….`, "info", 9000);
   } catch (err) {
     toast(cleanError(err), "error", 9000);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Load Libraries from Silo";
+    btn.textContent = "Match Automatically";
   }
+}
+
+async function openSilo(runMatch) {
+  state.silo = await api.state();
+  const s = state.silo;
+  $("silo-server").textContent = s.server ? `Server: ${s.server.name} (${s.server.url})` : "Connect to a Silo server in Zephyr first.";
+  $("s-key").value = "";
+  $("s-key").placeholder = s.hasApiKey ? "Saved. Type a new key to replace it." : "sa_…";
+  $("s-rescan").checked = s.rescan;
+  renderMappings(s.mappings.map((m) => ({ ...m })));
+  $("silo-dialog").showModal();
+  if (runMatch === true || (s.hasApiKey && !s.mappings.length)) autoMatch();
 }
 
 async function saveSilo() {
   const mappings = [...$("s-mappings").querySelectorAll("input")]
     .filter((i) => i.value.trim())
-    .map((i) => ({ server: i.dataset.server, local: i.value.trim(), library: i.dataset.library || null }));
+    .map((i) => ({ server: i.dataset.server, location: i.value.trim(), library: i.dataset.library || null }));
   const key = $("s-key").value.trim();
-  await api.saveSilo({ ...(key ? { apiKey: key } : {}), mappings, rescan: $("s-rescan").checked });
-  state.silo = await api.state();
-  toast("Silo settings saved.", "ok");
+  try {
+    await api.saveSilo({ ...(key ? { apiKey: key } : {}), mappings, rescan: $("s-rescan").checked });
+    state.silo = await api.state();
+    await refreshPlaces();
+    if ($("context").classList.contains("error")) setContext("");
+    toast("Silo settings saved.", "ok");
+  } catch (err) {
+    toast(cleanError(err), "error", 9000);
+  }
 }
 
-// ── "Open File Source" from a show or movie page ───────────────────────────
+// ── "Open File Source" from a show or movie ──────────────────────────────
 
-function setContext(text, isError) {
+function setContext(text, isError, action) {
   $("context").hidden = !text;
   $("context").classList.toggle("error", !!isError);
   $("context-text").textContent = text || "";
+  const btn = $("context-action");
+  btn.hidden = !action;
+  if (action) {
+    btn.textContent = action.label;
+    btn.onclick = action.run;
+  }
 }
 
 async function reveal(r) {
   if (!r) return;
   if (r.error) {
-    setContext(`${r.title ? `${r.title}: ` : ""}${r.error}`, true);
+    setContext(`${r.title ? `${r.title}: ` : ""}${r.error}`, true, { label: "Silo Settings", run: () => openSilo() });
     return;
   }
-  await load(r.dir);
+  if (!(await load(r.dir))) return;
   state.selected = new Set(r.select);
   if (r.select[0]) state.lastClicked = r.select[0];
-  render();
   if (r.title) $("r-show").value = r.title;
+  render();
   const n = r.select.length;
-  setContext(`Files for ${r.title || "this item"}${n ? ` · ${n} selected` : ""}`);
+  setContext(`Files for ${r.title || "this title"}${n ? ` · ${n} selected` : ""}`);
   document.querySelector("tr.selected")?.scrollIntoView({ block: "center" });
 }
 
@@ -473,20 +699,20 @@ function debounce(fn, ms) {
   };
 }
 
-$("choose").addEventListener("click", async () => {
-  const dir = await api.pickFolder(state.dir || undefined);
-  if (dir) load(dir);
-});
+$("back").addEventListener("click", () => api.close());
 $("up").addEventListener("click", () => state.parent && load(state.parent));
 $("refresh").addEventListener("click", () => state.dir && load(state.dir, true));
 $("hidden").addEventListener("change", (e) => {
   state.showHidden = e.target.checked;
   render();
 });
-$("filter").addEventListener("input", debounce((e) => {
-  state.filter = e.target.value;
-  render();
-}, 120));
+$("filter").addEventListener(
+  "input",
+  debounce((e) => {
+    state.filter = e.target.value;
+    render();
+  }, 120),
+);
 $("select-all").addEventListener("change", (e) => {
   const list = visibleEntries();
   if (e.target.checked) list.forEach((x) => state.selected.add(x.path));
@@ -508,7 +734,7 @@ for (const id of ["r-find", "r-replace", "r-template", "r-show", "r-season", "r-
   $(id).addEventListener("input", debounce(renderPreview, 80));
 }
 for (const id of ["r-regex", "r-case", "r-casemode", "r-dots", "r-keepext"]) $(id).addEventListener("change", renderPreview);
-for (const chip of document.querySelectorAll(".chip")) {
+for (const chip of document.querySelectorAll(".presets .chip")) {
   chip.addEventListener("click", () => {
     $("r-template").value = chip.dataset.template;
     renderPreview();
@@ -516,19 +742,29 @@ for (const chip of document.querySelectorAll(".chip")) {
 }
 $("r-apply").addEventListener("click", applyRename);
 $("context-close").addEventListener("click", () => setContext(""));
-api?.onReveal((r) => reveal(r));
-$("silo").addEventListener("click", openSilo);
-$("s-load").addEventListener("click", loadLibraries);
+$("nas-add").addEventListener("click", openNas);
+$("nas-form").addEventListener("submit", connectNas);
+$("silo").addEventListener("click", () => openSilo());
+$("s-match").addEventListener("click", autoMatch);
 $("silo-form").addEventListener("submit", (e) => {
   if (e.submitter?.value === "save") saveSilo();
 });
+api?.onReveal((r) => reveal(r));
 
 document.addEventListener("keydown", (e) => {
-  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) || $("silo-dialog").open;
+  const dialogOpen = [...document.querySelectorAll("dialog")].some((d) => d.open);
+  if (dialogOpen) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    if (!$("rename-panel").hidden) $("rename-panel").hidden = true;
+    else api.close();
+    return;
+  }
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (typing) return;
   if (e.key === "Delete" && state.selected.size) {
     e.preventDefault();
-    if (e.shiftKey) deleteSelected();
+    if (e.shiftKey || state.dir.startsWith("smb://")) deleteSelected();
     else trashSelected();
   } else if (e.key === "F2" && state.selected.size) {
     e.preventDefault();
@@ -552,6 +788,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   state.silo = await api.state();
+  await refreshPlaces();
   const pending = await api.pendingReveal();
   if (pending && !pending.error) await reveal(pending);
   else {

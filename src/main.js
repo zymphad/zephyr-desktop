@@ -69,7 +69,7 @@ let tray = null;
 let quitting = false;
 let currentServer = null;
 let wakeLock = null;
-/** @type {{ open: () => void } | null} */
+/** @type {{ open: () => void, close: () => void, toggle: () => void } | null} */
 let files = null;
 
 // ── Server address handling ────────────────────────────────────────────────
@@ -388,7 +388,7 @@ function buildAppMenu() {
               if (url && /^https?:/.test(url)) shell.openExternal(url);
             },
           },
-          { label: "File Manager…", accelerator: "CmdOrCtrl+Shift+F", click: () => files?.open() },
+          { label: "File Manager", accelerator: "CmdOrCtrl+Shift+F", click: () => files?.toggle() },
           { type: "separator" },
           { label: "Close Window", accelerator: "CmdOrCtrl+W", click: () => focused()?.close() },
           { label: "Quit", accelerator: "CmdOrCtrl+Q", click: quit },
@@ -549,7 +549,7 @@ app.whenReady().then(() => {
   files = fileManager.register({
     store,
     getServer: () => currentServer || store.lastServer(),
-    iconPath: ICON_PATH,
+    getWindow: () => (win && !win.isDestroyed() ? win : null),
     background: BG,
     preload: path.join(__dirname, "preload.js"),
   });

@@ -11,9 +11,9 @@
   <body>
     <div class="bars" aria-hidden="true"><span></span><span></span><span></span></div>
     <header class="toolbar">
-      <button id="choose" class="btn primary" type="button" title="Choose a folder, such as your mounted NAS share">Choose Folder…</button>
-      <button id="up" class="btn icon" type="button" title="Up one folder" aria-label="Up one folder">↑</button>
-      <button id="refresh" class="btn icon" type="button" title="Refresh" aria-label="Refresh">⟳</button>
+      <button id="back" class="btn" type="button" title="Back to Silo (Esc)">← Back to Silo</button>
+      <button id="up" class="btn icon" type="button" title="Up one folder (Backspace)" aria-label="Up one folder">↑</button>
+      <button id="refresh" class="btn icon" type="button" title="Refresh (F5)" aria-label="Refresh">⟳</button>
       <nav id="crumbs" class="crumbs" aria-label="Current folder"></nav>
       <input id="filter" class="filter" type="search" placeholder="Filter" aria-label="Filter files by name" />
       <label class="toggle"><input id="hidden" type="checkbox" /> Hidden</label>
@@ -22,15 +22,28 @@
 
     <div id="context" class="context" hidden>
       <span id="context-text"></span>
-      <button id="context-close" class="btn icon" type="button" aria-label="Dismiss">✕</button>
+      <button id="context-action" class="btn small" type="button" hidden></button>
+      <button id="context-close" class="btn icon small" type="button" aria-label="Dismiss">✕</button>
     </div>
+
     <main class="layout">
+      <aside class="places" aria-label="Places">
+        <h3>Silo Libraries</h3>
+        <ul id="places-libraries"></ul>
+        <h3>NAS Shares</h3>
+        <ul id="places-nas"></ul>
+        <button id="nas-add" class="btn small block" type="button">+ Connect to NAS</button>
+        <h3>On This Computer</h3>
+        <ul id="places-mounts"></ul>
+      </aside>
+
       <section class="listing" aria-label="Files">
         <div id="empty" class="empty">
           <h2>Manage your media files</h2>
-          <p>Choose a folder to start. For a Terramaster or other NAS, use the folder where its share is mounted on this computer, such as <code>/mnt/nas</code>.</p>
-          <p class="muted">Network shares opened only inside Dolphin (smb://…) aren't real folders. Mount the share first (fstab or Dolphin's “Mount” on a KDE network share via kio-fuse).</p>
+          <p>Pick a library or NAS share on the left. If your NAS isn't listed, choose <strong>Connect to NAS</strong> and Zephyr will reach it directly over SMB.</p>
+          <p class="muted">Tip: on any show or movie in Silo, open the ⋮ menu and choose <strong>Open File Source</strong> to jump straight to its files.</p>
         </div>
+        <div id="loading" class="loading" hidden>Loading…</div>
         <table id="table" hidden>
           <thead>
             <tr>
@@ -100,25 +113,75 @@
     <footer id="actionbar" class="actionbar" hidden>
       <span id="selection-count"></span>
       <div class="spacer"></div>
-      <button id="act-rename" class="btn" type="button">Rename…</button>
+      <button id="act-rename" class="btn" type="button">Rename… <kbd>F2</kbd></button>
       <button id="act-trash" class="btn" type="button">Move to Trash</button>
-      <button id="act-delete" class="btn danger" type="button">Delete Permanently…</button>
+      <button id="act-delete" class="btn danger" type="button">Delete… <kbd>Del</kbd></button>
     </footer>
 
     <div id="toasts" class="toasts" aria-live="polite"></div>
 
+    <!-- Delete confirmation -->
+    <dialog id="confirm-dialog">
+      <form method="dialog">
+        <h2 id="confirm-title">Delete?</h2>
+        <p id="confirm-body" class="pre"></p>
+        <menu>
+          <button value="cancel" class="btn" type="submit" autofocus>Cancel</button>
+          <button value="ok" id="confirm-ok" class="btn danger solid" type="submit">Delete</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <!-- Connect to a NAS share over SMB -->
+    <dialog id="nas-dialog">
+      <form method="dialog" id="nas-form" autocomplete="off">
+        <h2>Connect to NAS</h2>
+        <p class="hint">Zephyr connects to the share itself over SMB, the same way Dolphin does, so nothing has to be mounted. The password is stored encrypted with your keyring when available.</p>
+        <div class="grid2">
+          <label>NAS address <input id="nas-host" type="text" placeholder="192.168.1.50 or tnas.local" spellcheck="false" /></label>
+          <label>Share <input id="nas-share" type="text" placeholder="Media" spellcheck="false" /></label>
+          <label>User name <input id="nas-user" type="text" spellcheck="false" /></label>
+          <label>Password <input id="nas-pass" type="password" /></label>
+        </div>
+        <details>
+          <summary>Advanced</summary>
+          <label>Workgroup / domain <input id="nas-domain" type="text" placeholder="WORKGROUP" spellcheck="false" /></label>
+        </details>
+        <p id="nas-error" class="form-error" hidden></p>
+        <menu>
+          <button value="cancel" class="btn" type="submit" formnovalidate>Cancel</button>
+          <button id="nas-connect" value="connect" class="btn primary" type="submit">Connect</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <!-- Zephyr's own folder browser (no desktop file dialog) -->
+    <dialog id="browse-dialog" class="browse">
+      <form method="dialog">
+        <h2>Choose a Folder</h2>
+        <div class="browse-places" id="browse-places"></div>
+        <div class="browse-path"><button id="browse-up" class="btn icon small" type="button" aria-label="Up">↑</button><code id="browse-path"></code></div>
+        <ul id="browse-list" class="browse-list"></ul>
+        <menu>
+          <button value="cancel" class="btn" type="submit">Cancel</button>
+          <button id="browse-ok" value="ok" class="btn primary" type="submit">Use This Folder</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <!-- Silo settings -->
     <dialog id="silo-dialog">
       <form method="dialog" id="silo-form">
         <h2>Silo Settings</h2>
         <p class="muted" id="silo-server"></p>
         <label>Admin API key
-          <input id="s-key" type="password" placeholder="sa_… (leave blank to keep the saved key)" autocomplete="off" spellcheck="false" />
+          <input id="s-key" type="password" placeholder="sa_…" autocomplete="off" spellcheck="false" />
         </label>
-        <p class="hint">Create one in Silo under <strong>Settings → API Keys</strong>. It needs admin rights to start library scans. It's stored encrypted with your system keyring when available.</p>
+        <p class="hint">Create one in Silo under <strong>Settings → API Keys</strong>. Zephyr uses it to look up where a title's files are and to start rescans.</p>
         <label class="toggle"><input id="s-rescan" type="checkbox" checked /> Ask Silo to rescan after renaming or deleting</label>
-        <h3>Where your libraries are on this computer</h3>
-        <p class="hint">Silo sees your NAS through its own paths (for example <code>/media/movies</code> in Docker). Pick the matching folder on this computer so Zephyr can tell Silo exactly what to rescan.</p>
-        <button id="s-load" class="btn" type="button">Load Libraries from Silo</button>
+        <h3>Library folders</h3>
+        <p class="hint">Silo knows each library by the path <em>the NAS</em> uses. Zephyr finds the same folder on your connected NAS shares by itself.</p>
+        <button id="s-match" class="btn primary" type="button">Match Automatically</button>
         <div id="s-mappings" class="mappings"></div>
         <menu>
           <button value="cancel" class="btn" type="submit">Cancel</button>
