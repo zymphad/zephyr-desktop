@@ -79,6 +79,8 @@ function guardPlaybackCapabilities() {
       for (const v of document.querySelectorAll("video")) {
         const src = v.currentSrc || v.src;
         if (!src || flagged.get(v) === src) continue;
+        // Silo's decode engine reports its own failures and owns these members.
+        if (Object.hasOwn(v, "error")) continue;
         const noPicture =
           !v.paused && v.readyState >= 2 && v.currentTime >= 4 && v.videoWidth === 0 && v.webkitDecodedFrameCount === 0;
         if (!noPicture || !(v.webkitAudioDecodedByteCount > 0)) continue;

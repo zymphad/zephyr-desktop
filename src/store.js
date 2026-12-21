@@ -10,7 +10,9 @@ const DEFAULTS = {
   lastServerId: null,
   closeToTray: true,
   startHidden: false,
-  hardwareDecoding: true,
+  // Off by default. Replaces "hardwareDecoding", which was saved as on for
+  // everyone, so existing installs get the new default too.
+  hardwareVideo: false,
   // Tell Silo's player that HEVC and Matroska can't be played directly, so
   // Auto picks a stream Chromium is sure to play (see preload.js).
   compatiblePlayback: true,

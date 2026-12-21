@@ -42,17 +42,13 @@ app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.commandLine.appendSwitch("ozone-platform-hint", "auto");
 app.commandLine.appendSwitch("enable-wayland-ime");
 const features = ["MediaSessionService", "HardwareMediaKeyHandling", "WaylandWindowDecorations"];
-if (store.get("hardwareDecoding")) {
-  features.push(
-    "AcceleratedVideoDecodeLinuxGL",
-    "AcceleratedVideoDecodeLinuxZeroCopyGL",
-    "AcceleratedVideoEncoder",
-    "VaapiVideoDecoder",
-    "VaapiVideoDecodeLinuxGL",
-    "VaapiIgnoreDriverChecks",
-  );
-  app.commandLine.appendSwitch("enable-gpu-rasterization");
-  app.commandLine.appendSwitch("ignore-gpu-blocklist");
+// Decode video on the CPU unless asked otherwise. Forcing VA-API on, which
+// Zephyr did up to 0.2.3, can play sound with no picture on some GPUs and
+// drivers without reporting any error to Silo's player.
+if (store.get("hardwareVideo")) {
+  features.push("AcceleratedVideoDecodeLinuxGL", "VaapiVideoDecoder", "VaapiVideoDecodeLinuxGL");
+} else {
+  app.commandLine.appendSwitch("disable-accelerated-video-decode");
 }
 app.commandLine.appendSwitch("enable-features", features.join(","));
 
@@ -444,9 +440,9 @@ function buildAppMenu() {
           {
             label: "Hardware Video Decoding (restart)",
             type: "checkbox",
-            checked: !!store.get("hardwareDecoding"),
+            checked: !!store.get("hardwareVideo"),
             click: (item) => {
-              store.set("hardwareDecoding", item.checked);
+              store.set("hardwareVideo", item.checked);
               const choice = dialog.showMessageBoxSync(win, {
                 type: "question",
                 title: APP_NAME,

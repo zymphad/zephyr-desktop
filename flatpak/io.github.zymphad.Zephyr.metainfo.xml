@@ -12,13 +12,13 @@
     <p>
       Zephyr is a Silo client for Linux: a dedicated desktop player for self-hosted Silo media servers.
       It opens your server's library and player in its own dark window, with a
-      saved server list, tray icon, media keys and hardware video decoding.
+      saved server list, tray icon, media keys and optional hardware video decoding.
     </p>
     <ul>
       <li>Connect to one or more Silo servers and switch between them</li>
       <li>Films, series, audiobooks, podcasts, ebooks and manga from your library</li>
       <li>Media keys and desktop media controls through MPRIS</li>
-      <li>VA-API hardware video decoding</li>
+      <li>Optional VA-API hardware video decoding</li>
       <li>Keeps the screen awake while something plays</li>
       <li>Close to tray, remembers window size and position</li>
       <li>File manager for media on a mounted NAS share: delete and batch rename, then Silo rescans</li>
@@ -48,7 +48,7 @@
   <releases>
     <release version="0.2.3" date="2026-12-21">
       <description>
-        <p>Fixes videos that play sound and subtitles but no picture on Auto quality: Compatible Playback on Auto now also turns off Silo's in-app decode engine and direct play of 10-bit H.264.</p>
+        <p>Aims to fix videos that play sound and subtitles but no picture on Auto quality: Zephyr no longer forces graphics-card video decoding on, and Compatible Playback on Auto now also turns off Silo's in-app decode engine and direct play of 10-bit H.264.</p>
       </description>
     </release>
     <release version="0.2.2" date="2026-12-21">

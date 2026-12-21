@@ -21,7 +21,7 @@ server ships them. On top of that it adds what a browser tab can't:
   two addresses is recognised, and the app reopens the last server on launch.
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
-- **Hardware video decoding** through VA-API (toggle under *Settings*).
+- **Optional hardware video decoding** through VA-API (off by default, under *Settings*).
 - **No screen blanking** while something is playing.
 - **Tray icon** with show/hide, server switching and *Close to Tray*.
 - Window size and position remembered, single instance, fullscreen on <kbd>F11</kbd>.
@@ -111,9 +111,10 @@ npm start
 
 ## Troubleshooting
 
-- **Hardware decoding**: check with `flatpak run --command=sh io.github.zymphad.Zephyr -c vainfo`
-  (install `org.freedesktop.Platform.VAAPI.Intel` for older Intel GPUs). If video
-  misbehaves, untick *Settings → Hardware Video Decoding*.
+- **Hardware decoding** is off by default, because some GPUs and drivers play sound with no picture.
+  To try it, tick *Settings → Hardware Video Decoding*. Check driver support with
+  `flatpak run --command=sh io.github.zymphad.Zephyr -c vainfo` (install
+  `org.freedesktop.Platform.VAAPI.Intel` for older Intel GPUs).
 - **A video has sound but no picture on Auto, but plays after picking a quality**: keep *Settings →
   Compatible Playback on Auto* ticked (the default). It turns off Silo's in-app decode engine and
   tells Silo not to send HEVC, 10-bit H.264 or MKV files as they are, so Silo repackages or
