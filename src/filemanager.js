@@ -29,6 +29,34 @@ function absolute(p) {
   return path.resolve(p);
 }
 
+/** Maps a path the Silo server sees to the same place on this computer. */
+function toLocalPath(serverPath, mappings) {
+  let best = null;
+  for (const m of mappings || []) {
+    if (!m || !m.local || !m.server) continue;
+    const server = m.server.replace(/\/+$/, "") || "/";
+    if (serverPath === server || serverPath.startsWith(server === "/" ? "/" : server + "/")) {
+      if (!best || server.length > best.server.length) best = { ...m, server };
+    }
+  }
+  if (!best) return null;
+  const rest = path.posix.relative(best.server, serverPath);
+  return rest ? path.join(path.resolve(best.local), ...rest.split("/")) : path.resolve(best.local);
+}
+
+/** The deepest folder that contains every path. */
+function commonDir(paths) {
+  if (!paths.length) return null;
+  let parts = path.dirname(paths[0]).split(path.sep);
+  for (const p of paths.slice(1)) {
+    const other = path.dirname(p).split(path.sep);
+    let i = 0;
+    while (i < parts.length && i < other.length && parts[i] === other[i]) i++;
+    parts = parts.slice(0, i);
+  }
+  return parts.join(path.sep) || path.sep;
+}
+
 /** Maps a path on this computer to the path the Silo server sees. */
 function toServerPath(localPath, mappings) {
   let best = null;
@@ -47,6 +75,7 @@ function toServerPath(localPath, mappings) {
 
 function register({ store, getServer, iconPath, background, preload }) {
   let win = null;
+  let pendingReveal = null;
 
   function settings() {
     return store.get("files");
@@ -122,6 +151,68 @@ function register({ store, getServer, iconPath, background, preload }) {
       win = null;
     });
   }
+
+  // Opens the file manager on a show's or movie's files. Called from the
+  // "Open File Source" entry Zephyr adds to Silo's item menu, so it accepts the
+  // connected server's pages, and only returns whether it worked.
+  ipcMain.handle("files:openItem", async (event, itemId, title) => {
+    const server = getServer();
+    const senderUrl = event.senderFrame?.url || "";
+    let allowed = false;
+    try {
+      allowed = !!server && new URL(senderUrl).origin === new URL(server.url).origin;
+    } catch {
+      allowed = false;
+    }
+    if (!allowed || typeof itemId !== "string" || !/^[\w-]{1,64}$/.test(itemId)) throw new Error("Not allowed.");
+    const label = typeof title === "string" ? title.slice(0, 200) : "";
+
+    const reveal = { title: label, dir: null, select: [], error: null };
+    try {
+      const serverPaths = [];
+      let cursor = null;
+      for (let page = 0; page < 50; page++) {
+        const q = new URLSearchParams({ limit: "200" });
+        if (cursor) q.set("cursor", cursor);
+        const body = await siloFetch(`/api/v2/admin/items/${encodeURIComponent(itemId)}/files?${q}`);
+        for (const f of body?.items || []) if (f.file_path) serverPaths.push(f.file_path);
+        if (!body?.page?.has_more || !body.page.next_cursor) break;
+        cursor = body.page.next_cursor;
+      }
+      if (!serverPaths.length) throw new Error("Silo has no files for this item.");
+      const mappings = settings().mappings;
+      const local = serverPaths.map((p) => toLocalPath(p, mappings));
+      if (local.some((p) => !p)) {
+        const missing = serverPaths[local.findIndex((p) => !p)];
+        throw new Error(
+          `Zephyr doesn't know where ${path.posix.dirname(missing)} is on this computer. Open Silo Settings in the file manager and match that library to its NAS folder.`,
+        );
+      }
+      // One file (a movie): its folder. Several (a series): the folder holding them all.
+      reveal.dir = local.length === 1 ? path.dirname(local[0]) : commonDir(local);
+      reveal.select = local.filter((p) => path.dirname(p) === reveal.dir);
+    } catch (err) {
+      reveal.error = err.message;
+    }
+
+    if (win && !win.webContents.isLoading()) {
+      win.webContents.send("files:reveal", reveal);
+      open();
+    } else {
+      pendingReveal = reveal;
+      open();
+    }
+    return { ok: !reveal.error };
+  });
+
+  ipcMain.handle(
+    "files:pendingReveal",
+    guard(() => {
+      const r = pendingReveal;
+      pendingReveal = null;
+      return r;
+    }),
+  );
 
   ipcMain.handle(
     "files:state",
@@ -342,4 +433,4 @@ function register({ store, getServer, iconPath, background, preload }) {
   return { open };
 }
 
-module.exports = { register, toServerPath };
+module.exports = { register, toServerPath, toLocalPath, commonDir };

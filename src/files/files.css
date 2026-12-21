@@ -1,4 +1,4 @@
-body { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; overflow: hidden; font-size: 14px; }
+body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; font-size: 14px; }
 .bars { display: flex; height: 3px; }
 .bars span { flex: 1; }
 .bars span:nth-child(1) { background: var(--silo-blue); }
@@ -31,7 +31,7 @@ input:focus, select:focus { border-color: var(--silo-blue); box-shadow: 0 0 0 3p
 .toggle { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); white-space: nowrap; cursor: pointer; }
 input[type="checkbox"] { accent-color: var(--silo-blue); width: 1rem; height: 1rem; }
 
-.layout { display: flex; min-height: 0; overflow: hidden; }
+.layout { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .listing { flex: 1; overflow: auto; min-width: 0; }
 .empty { max-width: 40rem; margin: 4rem auto; text-align: center; padding: 0 1rem; line-height: 1.5; }
 .empty h2 { margin-bottom: 0.4rem; }
@@ -101,3 +101,9 @@ dialog menu { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0;
 .mapping .lib { grid-column: 1 / -1; font-size: 0.85rem; }
 .mapping .lib code { margin-left: 0.3rem; }
 .mapping input { width: 100%; }
+
+.context { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.9rem; background: rgba(26, 77, 255, 0.12); border-bottom: 1px solid rgba(26, 77, 255, 0.35); }
+.context.error { background: rgba(240, 20, 78, 0.12); border-bottom-color: rgba(240, 20, 78, 0.45); color: var(--danger); }
+.context span { flex: 1; line-height: 1.4; }
+.context .btn.icon { padding: 0.2rem 0.5rem; min-width: 0; }
+[hidden] { display: none !important; }

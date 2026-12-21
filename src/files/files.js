@@ -439,6 +439,30 @@ async function saveSilo() {
   toast("Silo settings saved.", "ok");
 }
 
+// ── "Open File Source" from a show or movie page ───────────────────────────
+
+function setContext(text, isError) {
+  $("context").hidden = !text;
+  $("context").classList.toggle("error", !!isError);
+  $("context-text").textContent = text || "";
+}
+
+async function reveal(r) {
+  if (!r) return;
+  if (r.error) {
+    setContext(`${r.title ? `${r.title}: ` : ""}${r.error}`, true);
+    return;
+  }
+  await load(r.dir);
+  state.selected = new Set(r.select);
+  if (r.select[0]) state.lastClicked = r.select[0];
+  render();
+  if (r.title) $("r-show").value = r.title;
+  const n = r.select.length;
+  setContext(`Files for ${r.title || "this item"}${n ? ` · ${n} selected` : ""}`);
+  document.querySelector("tr.selected")?.scrollIntoView({ block: "center" });
+}
+
 // ── wiring ────────────────────────────────────────────────────────────────
 
 function debounce(fn, ms) {
@@ -491,6 +515,8 @@ for (const chip of document.querySelectorAll(".chip")) {
   });
 }
 $("r-apply").addEventListener("click", applyRename);
+$("context-close").addEventListener("click", () => setContext(""));
+api?.onReveal((r) => reveal(r));
 $("silo").addEventListener("click", openSilo);
 $("s-load").addEventListener("click", loadLibraries);
 $("silo-form").addEventListener("submit", (e) => {
@@ -526,6 +552,11 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   state.silo = await api.state();
-  if (state.silo.lastDir) await load(state.silo.lastDir);
+  const pending = await api.pendingReveal();
+  if (pending && !pending.error) await reveal(pending);
+  else {
+    if (state.silo.lastDir) await load(state.silo.lastDir);
+    if (pending) await reveal(pending);
+  }
   render();
 })();

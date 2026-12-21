@@ -29,6 +29,9 @@ server ships them. On top of that it adds what a browser tab can't:
 
 ## File manager
 
+On a show or movie page, open the **⋯** menu and choose **Open File Source** (right under
+*Match Item*, so it appears for admins and metadata curators). Zephyr asks Silo for that title's
+files and opens them, already selected, in its file manager. You can also open the manager from
 **File → File Manager…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>, the tray menu, or the launcher's
 *File Manager* action) opens a manager for media files on a folder this computer can reach, such
 as a Terramaster or other NAS share mounted at `/mnt/nas`.

@@ -48,7 +48,7 @@
   <releases>
     <release version="0.2.0" date="2026-12-20">
       <description>
-        <p>New file manager: browse media folders on your NAS, move files to the Trash or delete them, and batch rename with a preview. Silo rescans the changed folder afterwards.</p>
+        <p>New "Open File Source" entry next to Match Item on show and movie pages: it opens the title's files on your NAS in a file manager where you can move them to the Trash, delete them, or batch rename them with a preview. Silo rescans the changed folder afterwards.</p>
       </description>
     </release>
     <release version="0.1.6" date="2026-12-20">
