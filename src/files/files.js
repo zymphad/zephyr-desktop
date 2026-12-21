@@ -57,6 +57,25 @@ function fileIcon(e) {
   return "📄";
 }
 
+/** "MKV video", "SRT subtitles", "Folder"… for the Type column and its sort. */
+function fileType(e) {
+  if (e.isDir) return "Folder";
+  const i = e.name.lastIndexOf(".");
+  if (i <= 0 || i === e.name.length - 1) return "File";
+  const ext = e.name.slice(i + 1).toLowerCase();
+  const kind =
+    ["mkv", "mp4", "avi", "m4v", "mov", "webm", "ts", "wmv", "m2ts", "mpg", "mpeg", "flv"].includes(ext) ? "video"
+    : ["mp3", "flac", "m4a", "m4b", "ogg", "opus", "aac", "wav"].includes(ext) ? "audio"
+    : ["srt", "ass", "ssa", "vtt", "sub", "idx", "sup"].includes(ext) ? "subtitles"
+    : ["jpg", "jpeg", "png", "webp", "gif", "tbn"].includes(ext) ? "image"
+    : ["epub", "pdf", "cbz", "cbr", "mobi", "azw3"].includes(ext) ? "book"
+    : ext === "nfo" ? "metadata"
+    : ["txt", "md", "log"].includes(ext) ? "text"
+    : ["part", "!qb", "tmp", "crdownload"].includes(ext) ? "partial download"
+    : "file";
+  return `${ext.toUpperCase()} ${kind}`;
+}
+
 /** Splits a location into crumbs: "smb://nas/Media/TV" → [nas · Media, TV]. */
 function crumbsOf(loc) {
   const m = /^smb:\/\/([^/]+)\/([^/]+)(\/.*)?$/i.exec(loc);
@@ -75,7 +94,10 @@ function visibleEntries() {
   const { key, desc } = state.sort;
   list.sort((a, b) => {
     if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-    const c = key === "name" ? naturalCompare(a.name, b.name) : (a[key] ?? -1) - (b[key] ?? -1) || naturalCompare(a.name, b.name);
+    const c =
+      key === "name" ? naturalCompare(a.name, b.name)
+      : key === "type" ? naturalCompare(fileType(a), fileType(b)) || naturalCompare(a.name, b.name)
+      : (a[key] ?? -1) - (b[key] ?? -1) || naturalCompare(a.name, b.name);
     return desc ? -c : c;
   });
   return list;
@@ -246,6 +268,10 @@ function render() {
     }
     tdName.append(ico, a);
 
+    const tdType = document.createElement("td");
+    tdType.className = "type";
+    tdType.textContent = fileType(e);
+
     const tdSize = document.createElement("td");
     tdSize.className = "num";
     tdSize.textContent = e.isDir ? "" : formatSize(e.size);
@@ -253,7 +279,7 @@ function render() {
     tdDate.className = "date";
     tdDate.textContent = formatDate(e.mtime);
 
-    tr.append(tdCheck, tdName, tdSize, tdDate);
+    tr.append(tdCheck, tdName, tdType, tdSize, tdDate);
     tr.addEventListener("click", (ev) => toggleSelect(e, ev.shiftKey, ev.ctrlKey || ev.metaKey));
     tr.addEventListener("dblclick", () => e.isDir && load(e.path));
     tbody.append(tr);

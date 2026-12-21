@@ -48,7 +48,7 @@ One-time setup:
 
 What you can do:
 
-- Browse folders, sort by name, size or date, filter, show hidden files.
+- Browse folders, sort by name, type, size or date, filter, show hidden files.
 - Select with click, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or <kbd>Ctrl</kbd>+<kbd>A</kbd>.
 - **Delete** asks first. Files deleted over SMB are gone for good unless the NAS Recycle Bin is on
   for that share (TOS → Control Panel → Shared Folder). Folders on this computer can use **Move to Trash**.

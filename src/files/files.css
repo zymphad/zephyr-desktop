@@ -46,6 +46,8 @@ th.sorted.desc::after { content: " ▼"; }
 th.check, td.check { width: 2.4rem; text-align: center; }
 th.num, td.num { text-align: right; width: 7rem; }
 th.date, td.date { width: 11rem; }
+th.type, td.type { width: 9rem; white-space: nowrap; }
+td.type { color: var(--muted); }
 tbody tr { border-bottom: 1px solid #1f1f25; }
 tbody tr:hover { background: #1a1a1f; }
 tbody tr.selected { background: rgba(26, 77, 255, 0.14); }
