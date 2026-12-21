@@ -117,7 +117,9 @@ npm start
 - **A video won't start on Auto, but plays after picking a quality**: keep *Settings → Compatible
   Playback on Auto* ticked (the default). It stops Zephyr from telling Silo that it can play HEVC
   and Matroska (MKV) files directly, so Silo remuxes or transcodes them into a stream that plays.
-  Untick it to let Silo send those files as they are.
+  Untick it to let Silo send those files as they are. Zephyr also watches for a video that plays
+  sound and subtitles but no picture; after a few seconds it tells Silo the picture failed, and
+  Silo switches to a stream that plays.
 - **Self-signed HTTPS**: Chromium rejects untrusted certificates. Use a trusted certificate
   (e.g. via your reverse proxy) or connect over `http://` on your LAN.
 - **Settings file**: `~/.var/app/io.github.zymphad.Zephyr/config/Zephyr/settings.json`.

@@ -64,8 +64,37 @@ function guardPlaybackCapabilities() {
           : decodingInfo(config);
     }
   };
+  // Chromium plays some files with sound and subtitles but no picture, and
+  // reports no error, so Silo never tries another stream. When a playing
+  // video has decoded no frames after a few seconds, report it the way a
+  // decode error is reported; Silo then switches to a stream that plays.
+  const watchForMissingPicture = () => {
+    const flagged = new WeakMap();
+    setInterval(() => {
+      if (!location.pathname.startsWith("/watch/")) return;
+      for (const v of document.querySelectorAll("video")) {
+        const src = v.currentSrc || v.src;
+        if (!src || flagged.get(v) === src) continue;
+        const noPicture =
+          !v.paused && v.readyState >= 2 && v.currentTime >= 4 && v.videoWidth === 0 && v.webkitDecodedFrameCount === 0;
+        if (!noPicture || !(v.webkitAudioDecodedByteCount > 0)) continue;
+        flagged.set(v, src);
+        console.warn("[zephyr] no video frames decoded; asking Silo for another stream");
+        Object.defineProperty(v, "error", {
+          configurable: true,
+          get: () => ({ code: 3, message: "Zephyr: the video track could not be decoded (sound only)" }),
+        });
+        try {
+          v.dispatchEvent(new Event("error"));
+        } finally {
+          delete v.error;
+        }
+      }
+    }, 1000);
+  };
   try {
     contextBridge.executeInMainWorld({ func: install });
+    contextBridge.executeInMainWorld({ func: watchForMissingPicture });
   } catch (err) {
     console.warn("[zephyr] couldn't set up compatible playback:", err);
   }
