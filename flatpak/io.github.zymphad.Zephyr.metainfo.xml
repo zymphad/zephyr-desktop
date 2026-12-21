@@ -46,6 +46,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.2.2" date="2026-12-21">
+      <description>
+        <p>When a video plays sound and subtitles but no picture, Zephyr now reports it to Silo so it can switch to another stream. The batch rename panel is simpler, scrolls, and previews three files.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-21">
       <description>
         <p>Videos that wouldn't start with quality on Auto now play: Zephyr no longer tells Silo it can play HEVC and Matroska files directly, so Silo sends a stream that plays. Turn it off under Settings → Compatible Playback on Auto. Batch rename gets a click-to-build name builder.</p>
