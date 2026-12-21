@@ -433,6 +433,15 @@ function buildAppMenu() {
             click: (item) => store.set("startHidden", item.checked),
           },
           {
+            label: "Compatible Playback on Auto",
+            type: "checkbox",
+            checked: store.get("compatiblePlayback") !== false,
+            click: (item) => {
+              store.set("compatiblePlayback", item.checked);
+              win?.webContents.reload();
+            },
+          },
+          {
             label: "Hardware Video Decoding (restart)",
             type: "checkbox",
             checked: !!store.get("hardwareDecoding"),
@@ -479,6 +488,10 @@ function fromLocalPage(event) {
   const url = event.senderFrame?.url || "";
   return url.startsWith("file://");
 }
+
+ipcMain.on("silo:compatiblePlayback", (event) => {
+  event.returnValue = store.get("compatiblePlayback") !== false;
+});
 
 ipcMain.handle("silo:servers", (event) => {
   if (!fromLocalPage(event)) return [];

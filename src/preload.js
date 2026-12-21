@@ -31,7 +31,44 @@ if (location.protocol === "file:") {
     },
   });
 } else if (location.protocol === "https:" || location.protocol === "http:") {
+  if (ipcRenderer.sendSync("silo:compatiblePlayback")) guardPlaybackCapabilities();
   addOpenFileSource();
+}
+
+// ── Compatible playback ─────────────────────────────────────────────────────
+// On Auto, Silo's player asks the browser what it can decode and plays the
+// original file when the answer is yes. Chromium on Linux says yes to HEVC
+// when VA-API is on, and to Matroska, but some of those files then never show
+// a frame. Answering "no" for them makes Silo send a remux or transcode
+// instead, the same stream picking a quality by hand gets.
+function guardPlaybackCapabilities() {
+  // Runs in the page's own world, where Silo's player makes these calls.
+  const install = () => {
+    const risky = (type) => /video\/x-matroska|\b(hev1|hvc1|dvh1|dvhe)\b/i.test(String(type || ""));
+    const ms = window.MediaSource;
+    if (ms && ms.isTypeSupported) {
+      const isTypeSupported = ms.isTypeSupported.bind(ms);
+      ms.isTypeSupported = (type) => (risky(type) ? false : isTypeSupported(type));
+    }
+    const proto = HTMLMediaElement.prototype;
+    const canPlayType = proto.canPlayType;
+    proto.canPlayType = function (type) {
+      return risky(type) ? "" : canPlayType.call(this, type);
+    };
+    const mc = navigator.mediaCapabilities;
+    if (mc && mc.decodingInfo) {
+      const decodingInfo = mc.decodingInfo.bind(mc);
+      mc.decodingInfo = (config) =>
+        risky(config && config.video && config.video.contentType)
+          ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false, configuration: config })
+          : decodingInfo(config);
+    }
+  };
+  try {
+    contextBridge.executeInMainWorld({ func: install });
+  } catch (err) {
+    console.warn("[zephyr] couldn't set up compatible playback:", err);
+  }
 }
 
 // ── "Open File Source" in Silo's item menus ─────────────────────────────────

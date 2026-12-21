@@ -114,6 +114,10 @@ npm start
 - **Hardware decoding**: check with `flatpak run --command=sh io.github.zymphad.Zephyr -c vainfo`
   (install `org.freedesktop.Platform.VAAPI.Intel` for older Intel GPUs). If video
   misbehaves, untick *Settings → Hardware Video Decoding*.
+- **A video won't start on Auto, but plays after picking a quality**: keep *Settings → Compatible
+  Playback on Auto* ticked (the default). It stops Zephyr from telling Silo that it can play HEVC
+  and Matroska (MKV) files directly, so Silo remuxes or transcodes them into a stream that plays.
+  Untick it to let Silo send those files as they are.
 - **Self-signed HTTPS**: Chromium rejects untrusted certificates. Use a trusted certificate
   (e.g. via your reverse proxy) or connect over `http://` on your LAN.
 - **Settings file**: `~/.var/app/io.github.zymphad.Zephyr/config/Zephyr/settings.json`.
