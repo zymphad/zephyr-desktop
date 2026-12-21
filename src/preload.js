@@ -36,15 +36,19 @@ if (location.protocol === "file:") {
 }
 
 // ── Compatible playback ─────────────────────────────────────────────────────
-// On Auto, Silo's player asks the browser what it can decode and plays the
-// original file when the answer is yes. Chromium on Linux says yes to HEVC
-// when VA-API is on, and to Matroska, but some of those files then never show
-// a frame. Answering "no" for them makes Silo send a remux or transcode
-// instead, the same stream picking a quality by hand gets.
+// On Auto, Silo sends the original file when the browser says it can decode
+// it, either in the <video> element or in Silo's own decode engine. Some of
+// those files play sound and subtitles but no picture. Zephyr answers "no"
+// for HEVC, 10-bit H.264 and Matroska and keeps the engine off, so Silo sends
+// a remux or transcode instead, as it does when a quality is picked by hand.
 function guardPlaybackCapabilities() {
   // Runs in the page's own world, where Silo's player makes these calls.
   const install = () => {
-    const risky = (type) => /video\/x-matroska|\b(hev1|hvc1|dvh1|dvhe)\b/i.test(String(type || ""));
+    const risky = (type) => /video\/x-matroska|\b(hev1|hvc1|dvh1|dvhe)\b|\bavc[13]\.(6e|7a|f4)/i.test(String(type || ""));
+    // Silo's own decode engine plays originals outside the <video> element and
+    // is on by default. It needs VideoDecoder; without it Silo leaves the
+    // engine off, whatever its "This browser" setting says.
+    window.VideoDecoder = undefined;
     const ms = window.MediaSource;
     if (ms && ms.isTypeSupported) {
       const isTypeSupported = ms.isTypeSupported.bind(ms);

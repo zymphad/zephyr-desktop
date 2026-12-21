@@ -46,6 +46,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.2.3" date="2026-12-21">
+      <description>
+        <p>Fixes videos that play sound and subtitles but no picture on Auto quality: Compatible Playback on Auto now also turns off Silo's in-app decode engine and direct play of 10-bit H.264.</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-21">
       <description>
         <p>When a video plays sound and subtitles but no picture, Zephyr now reports it to Silo so it can switch to another stream. The batch rename panel is simpler, scrolls, and previews three files.</p>
