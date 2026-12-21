@@ -176,3 +176,8 @@ summary { cursor: pointer; }
 .part .val { color: var(--muted); font-size: 0.76rem; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .part.empty { opacity: 0.55; }
 .part.sep { border-color: var(--border); background: var(--surface-raised); min-width: 2rem; justify-content: center; font-family: ui-monospace, monospace; }
+/* Keep the builder compact: no stretched rows or spread-out parts. */
+.fields { align-content: start; }
+.builder, .parts { align-content: flex-start; justify-content: flex-start; }
+.builder { align-self: start; }
+.part { flex: 0 0 auto; margin: 0; }

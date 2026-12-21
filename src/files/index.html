@@ -125,19 +125,6 @@
               <button type="button" class="part sep" data-sep="]" title="Close square bracket">]</button>
             </div>
           </div>
-          <div class="presets">
-            <span class="muted">Quick presets</span>
-            <button type="button" class="chip" data-template="{name}">Keep name</button>
-            <button type="button" class="chip" data-template="{show} - {se}">Show - S01E01</button>
-            <button type="button" class="chip" data-template="{se}">S01E01 only</button>
-            <button type="button" class="chip" data-template="{n:2} - {name}">Number first</button>
-            <button type="button" class="chip" data-template="{name} ({n})">Number last</button>
-            <button type="button" class="chip" data-template="{title} ({year})">Title (Year)</button>
-            <button type="button" class="chip" data-template="{title} ({year}) {tvdb-{tvdb}}">Show + TVDB</button>
-            <button type="button" class="chip" data-template="{title} ({year}) {tmdb-{tmdb}}">Movie + TMDB</button>
-            <button type="button" class="chip" data-template="{title} ({year}) - {se}">Show (Year) - S01E01</button>
-          </div>
-          <p class="hint">Tokens: <code>{name}</code> <code>{n}</code> <code>{n:3}</code> <code>{show}</code> <code>{se}</code> (S01E01) <code>{season:2}</code> <code>{episode:2}</code> <code>{parent}</code> <code>{title}</code> <code>{year}</code> <code>{tvdb}</code> <code>{tmdb}</code> <code>{imdb}</code>. Season and episode come from names like S01E02 or 1x02, otherwise from the counter. Write <code>{tvdb-{tvdb}}</code> to get <code>{tvdb-81189}</code>; tags and brackets left empty are dropped.</p>
           <div class="row">
             <label>Title <input id="r-show" type="text" placeholder="Show or movie name" /></label>
             <label class="narrow">Year <input id="r-year" type="text" inputmode="numeric" maxlength="4" placeholder="2020" /></label>
