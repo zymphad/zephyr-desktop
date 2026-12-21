@@ -53,8 +53,10 @@ What you can do:
 - **Delete** asks first. Files deleted over SMB are gone for good unless the NAS Recycle Bin is on
   for that share (TOS → Control Panel → Shared Folder). Folders on this computer can use **Move to Trash**.
 - **Batch rename** (<kbd>F2</kbd>) with a live preview: find/replace (plain or regex), a name template
-  with `{name}`, `{n:2}`, `{show}`, `{season:2}`, `{episode:2}`, `{parent}`, case changes, and dots to
-  spaces. Duplicate names, names a NAS refuses and overwrites are blocked before anything changes.
+  with `{name}`, `{n:2}`, `{title}`, `{year}`, `{se}` (S01E01), `{season:2}`, `{episode:2}`, `{tvdb}`,
+  `{tmdb}`, `{imdb}` and `{parent}`, case changes, and dots to spaces. Open File Source fills in the
+  title, year and IDs from Silo. `{tvdb-{tvdb}}` gives `{tvdb-81189}`, and a tag or `()` left empty is
+  dropped. Duplicate names, names a NAS refuses and overwrites are blocked before anything changes.
 - **Silo rescans what changed.** After a rename or delete, Zephyr asks Silo to rescan just that folder.
 
 Folders mounted on this computer (`/mnt`, `/media`, `/run/media`, GVFS) are listed under

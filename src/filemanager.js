@@ -463,6 +463,22 @@ function register({ store, getServer, getWindow, background, preload }) {
 
   // ── "Open File Source" from Silo's item menus ─────────────────────────────
 
+  /** Year and provider IDs for the rename tokens. Optional: renaming works without them. */
+  async function itemMeta(itemId) {
+    const clean = (v, re) => (typeof v === "string" || typeof v === "number") && re.test(String(v).trim()) ? String(v).trim() : "";
+    try {
+      const d = await siloFetch(`/api/v2/catalog/items/${encodeURIComponent(itemId)}`);
+      return {
+        year: clean(d?.year, /^\d{4}$/),
+        tvdb: clean(d?.tvdb_id, /^\d{1,12}$/),
+        tmdb: clean(d?.tmdb_id, /^\d{1,12}$/),
+        imdb: clean(d?.imdb_id, /^tt\d{1,12}$/),
+      };
+    } catch {
+      return null;
+    }
+  }
+
   ipcMain.handle("files:openItem", async (event, itemId, title) => {
     const server = getServer();
     let allowed = false;
@@ -486,6 +502,7 @@ function register({ store, getServer, getWindow, background, preload }) {
         cursor = body.page.next_cursor;
       }
       if (!serverPaths.length) throw new Error("Silo has no files for this title.");
+      reveal.meta = await itemMeta(itemId);
       const mappings = settings().mappings;
       const locs = serverPaths.map((p) => toLocation(p, mappings));
       const missing = locs.findIndex((l) => !l);

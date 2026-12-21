@@ -395,6 +395,10 @@ function rules() {
     template: $("r-template").value || "{name}",
     show: $("r-show").value,
     season: $("r-season").value,
+    year: $("r-year").value.trim(),
+    tvdb: $("r-tvdb").value.trim(),
+    tmdb: $("r-tmdb").value.trim(),
+    imdb: $("r-imdb").value.trim(),
     start: Number($("r-start").value || 1),
     step: Number($("r-step").value || 1),
     caseMode: $("r-casemode").value,
@@ -683,6 +687,13 @@ async function reveal(r) {
   state.selected = new Set(r.select);
   if (r.select[0]) state.lastClicked = r.select[0];
   if (r.title) $("r-show").value = r.title;
+  // Year and IDs from Silo; cleared when this title has none, so another
+  // title's values never end up in these names.
+  const meta = r.meta || {};
+  $("r-year").value = meta.year || "";
+  $("r-tvdb").value = meta.tvdb || "";
+  $("r-tmdb").value = meta.tmdb || "";
+  $("r-imdb").value = meta.imdb || "";
   render();
   const n = r.select.length;
   setContext(`Files for ${r.title || "this title"}${n ? ` · ${n} selected` : ""}`);
@@ -730,7 +741,7 @@ $("act-rename").addEventListener("click", openRename);
 $("act-trash").addEventListener("click", trashSelected);
 $("act-delete").addEventListener("click", deleteSelected);
 $("rename-close").addEventListener("click", () => ($("rename-panel").hidden = true));
-for (const id of ["r-find", "r-replace", "r-template", "r-show", "r-season", "r-start", "r-step"]) {
+for (const id of ["r-find", "r-replace", "r-template", "r-show", "r-year", "r-season", "r-tvdb", "r-tmdb", "r-imdb", "r-start", "r-step"]) {
   $(id).addEventListener("input", debounce(renderPreview, 80));
 }
 for (const id of ["r-regex", "r-case", "r-casemode", "r-dots", "r-keepext"]) $(id).addEventListener("change", renderPreview);

@@ -49,3 +49,16 @@ test("detectEpisode", () => {
   assert.deepEqual(detectEpisode("Show - Episode 7"), { season: null, episode: 7 });
   assert.deepEqual(detectEpisode("Movie 2020"), { season: null, episode: null });
 });
+
+test("year, provider ID and S01E01 tokens", () => {
+  const files = [{ name: "the.show.s01e02.mkv" }, { name: "the.show.1x03.mkv" }];
+  const rows = preview(files, { template: "{title} ({year}) {tvdb-{tvdb}} - {se}", show: "The Show", year: "2020", tvdb: "81189" });
+  assert.deepEqual(rows.map((r) => r.to), ["The Show (2020) {tvdb-81189} - S01E02.mkv", "The Show (2020) {tvdb-81189} - S01E03.mkv"]);
+  const movie = preview([{ name: "film.mkv" }], { template: "{title} ({year}) {tmdb-{tmdb}}", show: "Film", year: "2020", tmdb: "550" });
+  assert.equal(movie[0].to, "Film (2020) {tmdb-550}.mkv");
+});
+
+test("empty year and IDs leave no empty brackets", () => {
+  const rows = preview([{ name: "film.mkv" }], { template: "{title} ({year}) {tmdb-{tmdb}}", show: "Film" });
+  assert.equal(rows[0].to, "Film.mkv");
+});

@@ -49,13 +49,30 @@
   }
 
   /**
+   * Drops what an empty token leaves behind, so a title without a year or ID
+   * gets "Film" rather than "Film () {tmdb-}".
+   */
+  function tidyEmpty(name) {
+    return name
+      .replace(/\{(?:tvdb|tmdb|imdb)(?:id)?[-=]\}/gi, "")
+      .replace(/\[(?:tvdb|tmdb|imdb)(?:id)?[-=]\]/gi, "")
+      .replace(/\(\s*\)|\[\s*\]/g, "")
+      .replace(/\s{2,}/g, " ")
+      .replace(/^[\s._-]+|[\s_-]+$/g, "")
+      .replace(/\s+-\s*-\s+/g, " - ");
+  }
+
+  /**
    * Builds the new names.
    * @param {{name: string, isDir?: boolean}[]} files  in the order numbering should follow
    * @param {object} rules
    *   find, replace, regex (bool), matchCase (bool)
    *   template: e.g. "{name}", "{show} - S{season:2}E{episode:2}", "Track {n:2} - {name}"
    *   start, step: counter for {n} (defaults 1, 1)
-   *   show: text for {show}; season: fallback season number
+   *   show: text for {show} (also {title}); season: fallback season number
+   *   year, tvdb, tmdb, imdb: text for {year}, {tvdb}, {tmdb}, {imdb}.
+   *   {se} gives S01E02 from the season and episode.
+   *     Unknown {…} stays literal, so "{tvdb-{tvdb}}" gives "{tvdb-81189}".
    *   caseMode: "keep" | "lower" | "upper" | "title"
    *   keepExt (default true): keep the original extension
    *   spacesToDots / dotsToSpaces (bool)
@@ -91,12 +108,19 @@
         season,
         episode,
         show: r.show ?? "",
+        title: r.show ?? "",
+        se: season !== null && episode !== null ? `S${pad(season, 2)}E${pad(episode, 2)}` : "",
+        year: r.year ?? "",
+        tvdb: r.tvdb ?? "",
+        tmdb: r.tmdb ?? "",
+        imdb: r.imdb ?? "",
         parent: file.parent ?? "",
         ext: ext.replace(/^\./, ""),
       };
       let next = String(r.template || "{name}").replace(/\{(\w+)(?::(\d{1,2}))?\}/g, (whole, key, width) =>
         key in tokens ? pad(tokens[key], width ? Number(width) : 0) : whole,
       );
+      next = tidyEmpty(next);
 
       if (r.caseMode === "lower") next = next.toLowerCase();
       else if (r.caseMode === "upper") next = next.toUpperCase();
