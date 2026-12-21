@@ -160,3 +160,19 @@ summary { cursor: pointer; }
 .select-menu .chip.on { border-color: var(--silo-blue); background: rgba(31, 111, 255, 0.15); }
 .select-menu .hint { margin: 0; }
 .select-menu .btn.small kbd { margin-left: 0.25rem; }
+
+/* Name builder */
+.builder { border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.55rem; display: flex; flex-direction: column; gap: 0.45rem; background: var(--background); }
+.builder-head { display: flex; align-items: center; gap: 0.4rem; }
+.builder-title { flex: 1; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.parts { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.parts .muted, .presets .muted { font-size: 0.78rem; margin-right: 0.2rem; }
+.part {
+  font: inherit; font-size: 0.82rem; cursor: pointer; border-radius: 0.45rem; padding: 0.25rem 0.55rem;
+  border: 1px solid rgba(31, 111, 255, 0.45); background: rgba(31, 111, 255, 0.12); color: var(--foreground);
+  display: inline-flex; gap: 0.35rem; align-items: baseline; max-width: 100%;
+}
+.part:hover { background: rgba(31, 111, 255, 0.25); }
+.part .val { color: var(--muted); font-size: 0.76rem; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part.empty { opacity: 0.55; }
+.part.sep { border-color: var(--border); background: var(--surface-raised); min-width: 2rem; justify-content: center; font-family: ui-monospace, monospace; }

@@ -445,6 +445,7 @@ function currentPreview() {
 }
 
 function renderPreview() {
+  renderParts();
   const rows = currentPreview();
   const list = $("r-preview");
   list.replaceChildren();
@@ -812,6 +813,73 @@ $("sel-pattern-add").addEventListener("click", () => selectByPattern(true));
 $("sel-pattern-remove").addEventListener("click", () => selectByPattern(false));
 $("sel-pattern").addEventListener("keydown", (e) => {
   if (e.key === "Enter") selectByPattern(!e.shiftKey);
+});
+
+// ── Name builder: click parts to add them in order ────────────────────────
+
+const builderHistory = [];
+let templateCaret = null; // where the next part goes; null = at the end
+
+/** What each part would give for the first selected file, shown on its button. */
+function partSample(part) {
+  const first = selectedEntries()[0];
+  if (!first) return "";
+  const parentName = state.dir ? state.dir.split("/").filter(Boolean).pop() || "" : "";
+  const r = { ...rules(), template: part, find: "", keepExt: true, caseMode: "keep", dotsToSpaces: false };
+  const row = preview([{ name: first.name, isDir: first.isDir, parent: parentName }], r)[0];
+  const ext = first.isDir ? "" : (first.name.match(/\.[^.]+$/) || [""])[0];
+  return row.to.endsWith(ext) ? row.to.slice(0, row.to.length - ext.length) : row.to;
+}
+
+function renderParts() {
+  for (const b of document.querySelectorAll(".part[data-part]")) {
+    const sample = partSample(b.dataset.part);
+    b.replaceChildren(document.createTextNode(b.dataset.label));
+    b.classList.toggle("empty", !sample);
+    b.title = sample ? `Adds “${sample}”` : `Adds ${b.dataset.part} (empty for the first selected file)`;
+    if (sample) {
+      const v = document.createElement("span");
+      v.className = "val";
+      v.textContent = sample;
+      b.append(v);
+    }
+  }
+}
+
+function addPart(text, isSep) {
+  const input = $("r-template");
+  builderHistory.push(input.value);
+  // The default "{name}" is a placeholder: the first part replaces it.
+  let value = input.value === "{name}" && !isSep ? "" : input.value;
+  const at = templateCaret === null || templateCaret > value.length ? value.length : templateCaret;
+  let before = value.slice(0, at);
+  const after = value.slice(at);
+  // Parts get a space between them unless a separator is already there.
+  if (!isSep && before && !/[\s.\-_(\[]$/.test(before)) before += " ";
+  value = before + text + after;
+  input.value = value;
+  templateCaret = before.length + text.length;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+for (const b of document.querySelectorAll(".part")) {
+  b.addEventListener("mousedown", (e) => e.preventDefault()); // keep the caret in the name field
+  b.addEventListener("click", () => (b.dataset.sep !== undefined ? addPart(b.dataset.sep, true) : addPart(b.dataset.part, false)));
+}
+$("r-template").addEventListener("keyup", (e) => (templateCaret = e.target.selectionStart));
+$("r-template").addEventListener("click", (e) => (templateCaret = e.target.selectionStart));
+$("b-undo").addEventListener("click", () => {
+  if (!builderHistory.length) return;
+  $("r-template").value = builderHistory.pop();
+  templateCaret = null;
+  $("r-template").dispatchEvent(new Event("input", { bubbles: true }));
+});
+$("b-clear").addEventListener("click", () => {
+  builderHistory.push($("r-template").value);
+  $("r-template").value = "";
+  templateCaret = null;
+  $("r-template").focus();
+  $("r-template").dispatchEvent(new Event("input", { bubbles: true }));
 });
 
 // ── wiring ────────────────────────────────────────────────────────────────

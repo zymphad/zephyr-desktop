@@ -92,7 +92,41 @@
           <label>New name
             <input id="r-template" type="text" value="{name}" spellcheck="false" />
           </label>
+          <div class="builder" aria-label="Build the new name">
+            <div class="builder-head">
+              <span class="builder-title">Build the name: click parts in order</span>
+              <button id="b-undo" class="btn small" type="button" title="Remove the last part you added">⌫ Undo</button>
+              <button id="b-clear" class="btn small" type="button">Clear</button>
+            </div>
+            <div class="parts">
+              <button type="button" class="part" data-part="{title}" data-label="Title"></button>
+              <button type="button" class="part" data-part="({year})" data-label="(Year)"></button>
+              <button type="button" class="part" data-part="{year}" data-label="Year"></button>
+              <button type="button" class="part" data-part="{se}" data-label="S01E01"></button>
+              <button type="button" class="part" data-part="S{season:2}" data-label="Season"></button>
+              <button type="button" class="part" data-part="E{episode:2}" data-label="Episode"></button>
+              <button type="button" class="part" data-part="{tvdb-{tvdb}}" data-label="TVDB"></button>
+              <button type="button" class="part" data-part="{tmdb-{tmdb}}" data-label="TMDB"></button>
+              <button type="button" class="part" data-part="{imdb-{imdb}}" data-label="IMDb"></button>
+              <button type="button" class="part" data-part="{name}" data-label="Current name"></button>
+              <button type="button" class="part" data-part="{parent}" data-label="Folder"></button>
+              <button type="button" class="part" data-part="{n:2}" data-label="Number"></button>
+            </div>
+            <div class="parts seps">
+              <span class="muted">Separators</span>
+              <button type="button" class="part sep" data-sep=" - " title="Space, dash, space">␣-␣</button>
+              <button type="button" class="part sep" data-sep=" " title="Space">Space</button>
+              <button type="button" class="part sep" data-sep="." title="Dot">.</button>
+              <button type="button" class="part sep" data-sep="_" title="Underscore">_</button>
+              <button type="button" class="part sep" data-sep="-" title="Dash">-</button>
+              <button type="button" class="part sep" data-sep="(" title="Open bracket">(</button>
+              <button type="button" class="part sep" data-sep=")" title="Close bracket">)</button>
+              <button type="button" class="part sep" data-sep="[" title="Open square bracket">[</button>
+              <button type="button" class="part sep" data-sep="]" title="Close square bracket">]</button>
+            </div>
+          </div>
           <div class="presets">
+            <span class="muted">Quick presets</span>
             <button type="button" class="chip" data-template="{name}">Keep name</button>
             <button type="button" class="chip" data-template="{show} - {se}">Show - S01E01</button>
             <button type="button" class="chip" data-template="{se}">S01E01 only</button>
