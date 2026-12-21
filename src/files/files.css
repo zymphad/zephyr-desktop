@@ -71,7 +71,9 @@ td.num, td.date { color: var(--muted); font-variant-numeric: tabular-nums; }
 .chip { font: inherit; font-size: 0.8rem; cursor: pointer; border-radius: 999px; padding: 0.2rem 0.65rem; border: 1px solid var(--border); background: transparent; color: var(--foreground); }
 .chip:hover { border-color: var(--silo-blue); }
 .hint { margin: 0; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
-.preview { flex: 1; min-height: 0; overflow: auto; padding: 0 0.9rem; border-top: 1px solid var(--border); }
+.panel-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.preview { padding: 0 0.9rem 0.8rem; border-top: 1px solid var(--border); }
+.preview .more { color: var(--muted); background: transparent; padding: 0.2rem 0.5rem; }
 .preview h3 { font-size: 0.85rem; margin: 0.7rem 0 0.4rem; }
 .preview ol { list-style: none; margin: 0; padding: 0; font-size: 0.82rem; display: grid; gap: 0.3rem; }
 .preview li { padding: 0.35rem 0.5rem; border-radius: 0.4rem; background: var(--background); overflow-wrap: anywhere; }

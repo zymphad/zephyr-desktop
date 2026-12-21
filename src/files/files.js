@@ -449,7 +449,10 @@ function renderPreview() {
   const rows = currentPreview();
   const list = $("r-preview");
   list.replaceChildren();
-  for (const r of rows) {
+  // A sample is enough: the first few, plus any name with a problem.
+  const SAMPLE = 3;
+  const shown = rows.filter((r, i) => i < SAMPLE || r.error);
+  for (const r of shown) {
     const li = document.createElement("li");
     if (r.error) li.className = "bad";
     const from = document.createElement("div");
@@ -466,6 +469,13 @@ function renderPreview() {
       li.append(e);
     }
     list.append(li);
+  }
+  if (rows.length > shown.length) {
+    const more = document.createElement("li");
+    more.className = "more";
+    const n = rows.length - shown.length;
+    more.textContent = `…and ${n} more like these`;
+    list.append(more);
   }
   const changes = rows.filter((r) => r.changed).length;
   const errors = rows.filter((r) => r.error).length;
