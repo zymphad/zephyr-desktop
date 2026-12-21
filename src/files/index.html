@@ -15,6 +15,25 @@
       <button id="up" class="btn icon" type="button" title="Up one folder (Backspace)" aria-label="Up one folder">↑</button>
       <button id="refresh" class="btn icon" type="button" title="Refresh (F5)" aria-label="Refresh">⟳</button>
       <nav id="crumbs" class="crumbs" aria-label="Current folder"></nav>
+      <div class="select-wrap">
+        <button id="select-menu-btn" class="btn" type="button" aria-haspopup="true" aria-expanded="false" title="Select files by type or name">Select ▾</button>
+        <div id="select-menu" class="select-menu" hidden>
+          <div class="sm-row">
+            <button id="sel-all" class="btn small" type="button">All <kbd>Ctrl+A</kbd></button>
+            <button id="sel-none" class="btn small" type="button">None</button>
+            <button id="sel-invert" class="btn small" type="button">Invert <kbd>Ctrl+I</kbd></button>
+          </div>
+          <h4>By type <span class="muted">(adds to the selection)</span></h4>
+          <div id="sel-types" class="sm-types"></div>
+          <h4>Name matches</h4>
+          <div class="sm-row">
+            <input id="sel-pattern" type="text" spellcheck="false" placeholder="*-thumb.jpg  or  *.nfo" aria-label="Name pattern" />
+            <button id="sel-pattern-add" class="btn small" type="button">Select</button>
+            <button id="sel-pattern-remove" class="btn small" type="button">Deselect</button>
+          </div>
+          <p class="hint">* matches anything, ? one character. Separate patterns with a comma. Plain text matches anywhere in the name. Shift+click selects a range.</p>
+        </div>
+      </div>
       <input id="filter" class="filter" type="search" placeholder="Filter" aria-label="Filter files by name" />
       <label class="toggle"><input id="hidden" type="checkbox" /> Hidden</label>
       <button id="silo" class="btn" type="button">Silo Settings</button>

@@ -49,7 +49,9 @@ One-time setup:
 What you can do:
 
 - Browse folders, sort by name, type, size or date, filter, show hidden files.
-- Select with click, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or <kbd>Ctrl</kbd>+<kbd>A</kbd>.
+- Select with click, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or <kbd>Ctrl</kbd>+<kbd>A</kbd>. The **Select ▾** menu picks
+  every file of a type (all NFO files, all JPG images…), every name matching a pattern such as
+  `*-thumb.jpg, *.nfo`, or inverts the selection (<kbd>Ctrl</kbd>+<kbd>I</kbd>).
 - **Delete** asks first. Files deleted over SMB are gone for good unless the NAS Recycle Bin is on
   for that share (TOS → Control Panel → Shared Folder). Folders on this computer can use **Move to Trash**.
 - **Batch rename** (<kbd>F2</kbd>) with a live preview: find/replace (plain or regex), a name template

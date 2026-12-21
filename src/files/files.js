@@ -721,10 +721,98 @@ async function reveal(r) {
   $("r-tmdb").value = meta.tmdb || "";
   $("r-imdb").value = meta.imdb || "";
   render();
-  const n = r.select.length;
-  setContext(`Files for ${r.title || "this title"}${n ? ` · ${n} selected` : ""}`);
+  setContext(`Files for ${r.title || "this title"}`);
   document.querySelector("tr.selected")?.scrollIntoView({ block: "center" });
 }
+
+// ── Select menu: by type, by name pattern, invert ─────────────────────────
+
+/** "*-thumb.jpg, *.nfo" → a test. Without * or ?, plain text matches anywhere. */
+function nameMatcher(text) {
+  const parts = text.split(",").map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const res = parts.map((p) => {
+    if (!/[*?]/.test(p)) return new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const body = p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+    return new RegExp(`^${body}$`, "i");
+  });
+  return (name) => res.some((re) => re.test(name));
+}
+
+function selectWhere(test, add = true) {
+  let n = 0;
+  for (const e of visibleEntries()) {
+    if (!test(e)) continue;
+    if (add) state.selected.add(e.path);
+    else state.selected.delete(e.path);
+    n++;
+  }
+  render();
+  return n;
+}
+
+function invertSelection() {
+  for (const e of visibleEntries()) {
+    if (state.selected.has(e.path)) state.selected.delete(e.path);
+    else state.selected.add(e.path);
+  }
+  render();
+}
+
+function renderSelectTypes() {
+  const box = $("sel-types");
+  box.replaceChildren();
+  const counts = new Map();
+  for (const e of visibleEntries()) counts.set(fileType(e), (counts.get(fileType(e)) || 0) + 1);
+  if (!counts.size) {
+    box.textContent = "Nothing in this folder.";
+    return;
+  }
+  for (const [type, count] of [...counts].sort((a, b) => naturalCompare(a[0], b[0]))) {
+    const ofType = visibleEntries().filter((e) => fileType(e) === type);
+    const allOn = ofType.every((e) => state.selected.has(e.path));
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = `chip${allOn ? " on" : ""}`;
+    chip.textContent = `${type} (${count})`;
+    chip.title = allOn ? `Deselect every ${type}` : `Select every ${type}`;
+    chip.addEventListener("click", () => {
+      selectWhere((e) => fileType(e) === type, !allOn);
+      renderSelectTypes();
+    });
+    box.append(chip);
+  }
+}
+
+function toggleSelectMenu(show = $("select-menu").hidden) {
+  $("select-menu").hidden = !show;
+  $("select-menu-btn").setAttribute("aria-expanded", String(show));
+  if (show) renderSelectTypes();
+}
+
+function selectByPattern(add) {
+  const test = nameMatcher($("sel-pattern").value);
+  if (!test) return toast("Type a name or pattern first, like *.nfo", "error");
+  const n = selectWhere((e) => test(e.name), add);
+  toast(n ? `${add ? "Selected" : "Deselected"} ${n} item${n === 1 ? "" : "s"}.` : "Nothing in this folder matches.", n ? "ok" : "error");
+  renderSelectTypes();
+}
+
+$("select-menu-btn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (!state.dir) return toast("Open a folder first.", "error");
+  toggleSelectMenu();
+});
+$("select-menu").addEventListener("click", (e) => e.stopPropagation());
+document.addEventListener("click", () => !$("select-menu").hidden && toggleSelectMenu(false));
+$("sel-all").addEventListener("click", () => { selectWhere(() => true); renderSelectTypes(); });
+$("sel-none").addEventListener("click", () => { state.selected.clear(); render(); renderSelectTypes(); });
+$("sel-invert").addEventListener("click", () => { invertSelection(); renderSelectTypes(); });
+$("sel-pattern-add").addEventListener("click", () => selectByPattern(true));
+$("sel-pattern-remove").addEventListener("click", () => selectByPattern(false));
+$("sel-pattern").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") selectByPattern(!e.shiftKey);
+});
 
 // ── wiring ────────────────────────────────────────────────────────────────
 
@@ -793,7 +881,8 @@ document.addEventListener("keydown", (e) => {
   if (dialogOpen) return;
   if (e.key === "Escape") {
     e.preventDefault();
-    if (!$("rename-panel").hidden) $("rename-panel").hidden = true;
+    if (!$("select-menu").hidden) toggleSelectMenu(false);
+    else if (!$("rename-panel").hidden) $("rename-panel").hidden = true;
     else api.close();
     return;
   }
@@ -810,6 +899,9 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     visibleEntries().forEach((x) => state.selected.add(x.path));
     render();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i" && state.dir) {
+    e.preventDefault();
+    invertSelection();
   } else if (e.key === "Backspace" && state.parent) {
     e.preventDefault();
     load(state.parent);
