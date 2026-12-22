@@ -37,22 +37,27 @@ input[type="checkbox"] { accent-color: var(--silo-blue); width: 1rem; height: 1r
 .empty h2 { margin-bottom: 0.4rem; }
 code { background: var(--surface-raised); padding: 0.05rem 0.35rem; border-radius: 0.3rem; font-size: 0.9em; }
 
-table { width: 100%; border-collapse: collapse; }
-thead th { position: sticky; top: 0; background: var(--background); text-align: left; font-weight: 600; color: var(--muted); padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--border); z-index: 1; user-select: none; }
+/* Column widths come from the <col> elements, which files.js resizes. */
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.c-check { width: 2.4rem; }
+.c-fill { width: 0; }
+.sized .c-fill { width: auto; }
+thead th { position: sticky; top: 0; background: var(--background); text-align: left; font-weight: 600; color: var(--muted); padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--border); z-index: 1; user-select: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 th.sortable { cursor: pointer; }
 th.sortable:hover { color: var(--foreground); }
 th.sorted::after { content: " ▲"; font-size: 0.7em; }
 th.sorted.desc::after { content: " ▼"; }
-th.check, td.check { width: 2.4rem; text-align: center; }
-th.num, td.num { text-align: right; width: 7rem; }
-th.date, td.date { width: 11rem; }
-th.type, td.type { width: 9rem; white-space: nowrap; }
+thead th.check, td.check { text-align: center; text-overflow: clip; padding-left: 0; padding-right: 0; }
+thead th.fill { padding: 0; }
+.col-resize { position: absolute; top: 0; right: 0; bottom: 0; width: 0.6rem; cursor: col-resize; touch-action: none; outline: none; }
+.col-resize::after { content: ""; position: absolute; top: 25%; bottom: 25%; right: 0; width: 2px; border-radius: 1px; background: var(--border); }
+.col-resize:hover::after, .col-resize:focus-visible::after, .col-resize.dragging::after { top: 0; bottom: 0; background: var(--silo-blue); }
+th.num, td.num { text-align: right; }
 td.type { color: var(--muted); }
 tbody tr { border-bottom: 1px solid #1f1f25; }
 tbody tr:hover { background: #1a1a1f; }
 tbody tr.selected { background: rgba(26, 77, 255, 0.14); }
-td { padding: 0.42rem 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 0; }
-td.name { width: auto; }
+td { padding: 0.42rem 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.num, td.date { color: var(--muted); font-variant-numeric: tabular-nums; }
 .name .ico { display: inline-block; width: 1.4rem; }
 .name a { color: var(--foreground); text-decoration: none; cursor: pointer; }

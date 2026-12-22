@@ -19,7 +19,7 @@ const DEFAULTS = {
   window: { width: 1440, height: 900, maximized: false },
   // File manager: Silo API key (encrypted when the keyring allows), the
   // NAS-folder-to-Silo-path mappings used for rescans, and the last folder.
-  files: { apiKey: null, apiKeyEncrypted: false, mappings: [], nas: [], lastDir: null, rescan: true },
+  files: { apiKey: null, apiKeyEncrypted: false, mappings: [], nas: [], lastDir: null, rescan: true, columns: null },
 };
 
 class Store {

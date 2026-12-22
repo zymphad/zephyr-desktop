@@ -27,6 +27,7 @@ if (location.protocol === "file:") {
       libraries: () => ipcRenderer.invoke("files:libraries"),
       autoMatch: () => ipcRenderer.invoke("files:autoMatch"),
       scan: (paths) => ipcRenderer.invoke("files:scan", paths),
+      saveColumns: (columns) => ipcRenderer.invoke("files:saveColumns", columns),
       close: () => ipcRenderer.invoke("files:close"),
       pendingReveal: () => ipcRenderer.invoke("files:pendingReveal"),
       onReveal: (cb) => ipcRenderer.on("files:reveal", (_e, reveal) => cb(reveal)),

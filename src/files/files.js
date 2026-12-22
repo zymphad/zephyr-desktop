@@ -297,6 +297,117 @@ function render() {
   if (!$("rename-panel").hidden) renderPreview();
 }
 
+// ── column widths ─────────────────────────────────────────────────────────
+
+const COLUMN_DEFAULTS = { name: null, type: 144, size: 112, mtime: 176 }; // null: takes the space left
+const COLUMN_MIN = { name: 120, type: 56, size: 56, mtime: 72 };
+const COLUMN_MAX = 2400;
+let columnWidths = { ...COLUMN_DEFAULTS };
+
+const headerOf = (key) => document.querySelector(`th[data-sort="${key}"]`);
+
+function applyColumns() {
+  const table = $("table");
+  const sized = columnWidths.name !== null;
+  let total = headerOf("name").previousElementSibling.offsetWidth || 38;
+  for (const [key, width] of Object.entries(columnWidths)) {
+    table.querySelector(`col[data-col="${key}"]`).style.width = width === null ? "" : `${width}px`;
+    total += width ?? COLUMN_MIN.name;
+  }
+  // Until a column is resized, Name fills the window. After that every width is
+  // the user's, and the list scrolls sideways when they don't all fit.
+  table.classList.toggle("sized", sized);
+  table.style.minWidth = `${total}px`;
+}
+
+function setColumn(key, width) {
+  if (columnWidths.name === null) {
+    for (const k of Object.keys(columnWidths)) columnWidths[k] = headerOf(k).offsetWidth;
+  }
+  columnWidths[key] = Math.round(Math.min(COLUMN_MAX, Math.max(COLUMN_MIN[key], width)));
+  applyColumns();
+}
+
+function saveColumns(widths = columnWidths) {
+  api.saveColumns(widths).catch((err) => toast(`Couldn't save the column widths: ${cleanError(err)}`, "error"));
+}
+
+function restoreColumns(saved) {
+  if (saved && Object.keys(COLUMN_DEFAULTS).every((k) => saved[k] >= COLUMN_MIN[k] && saved[k] <= COLUMN_MAX)) {
+    columnWidths = Object.fromEntries(Object.keys(COLUMN_DEFAULTS).map((k) => [k, saved[k]]));
+  }
+  applyColumns();
+}
+
+/** Width that shows the longest text in a column. */
+function fitColumn(key) {
+  const th = headerOf(key);
+  let widest = 0;
+  const range = document.createRange();
+  for (const cell of [th, ...document.querySelectorAll(`#rows td:nth-child(${th.cellIndex + 1})`)]) {
+    range.selectNodeContents(cell);
+    if (cell === th) range.setEndBefore(cell.querySelector(".col-resize"));
+    const style = getComputedStyle(cell);
+    const sortArrow = cell === th ? 18 : 0;
+    widest = Math.max(
+      widest,
+      range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + sortArrow,
+    );
+  }
+  setColumn(key, Math.ceil(widest) + 1);
+}
+
+function setupColumns() {
+  for (const key of Object.keys(COLUMN_DEFAULTS)) {
+    const th = headerOf(key);
+    const grip = document.createElement("span");
+    grip.className = "col-resize";
+    grip.tabIndex = 0;
+    grip.title = "Drag to resize. Double-click to fit. Right-click to reset all columns.";
+    grip.setAttribute("role", "separator");
+    grip.setAttribute("aria-orientation", "vertical");
+    grip.setAttribute("aria-label", `Resize ${th.textContent.trim()} column`);
+
+    let drag = null;
+    grip.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      drag = { x: ev.clientX, width: th.offsetWidth, moved: false };
+      grip.setPointerCapture(ev.pointerId);
+      grip.classList.add("dragging");
+    });
+    grip.addEventListener("pointermove", (ev) => {
+      if (!drag || (!drag.moved && Math.abs(ev.clientX - drag.x) < 3)) return;
+      drag.moved = true;
+      setColumn(key, drag.width + ev.clientX - drag.x);
+    });
+    grip.addEventListener("lostpointercapture", () => {
+      if (drag?.moved) saveColumns();
+      drag = null;
+      grip.classList.remove("dragging");
+    });
+    grip.addEventListener("click", (ev) => ev.stopPropagation()); // don't sort
+    grip.addEventListener("dblclick", () => {
+      fitColumn(key);
+      saveColumns();
+    });
+    grip.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      columnWidths = { ...COLUMN_DEFAULTS };
+      saveColumns(null);
+      applyColumns();
+    });
+    grip.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      setColumn(key, th.offsetWidth + (ev.key === "ArrowRight" ? 16 : -16));
+      saveColumns();
+    });
+    th.append(grip);
+  }
+  applyColumns();
+}
+
 function toggleSelect(entry, range, additive) {
   const list = visibleEntries();
   if (range && state.lastClicked) {
@@ -1015,6 +1126,8 @@ $("select-all").addEventListener("change", (e) => {
   else list.forEach((x) => state.selected.delete(x.path));
   render();
 });
+setupColumns();
+
 for (const th of document.querySelectorAll("th.sortable")) {
   th.addEventListener("click", () => {
     const key = th.dataset.sort;
@@ -1096,6 +1209,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   state.silo = await api.state();
+  restoreColumns(state.silo.columns);
   await refreshPlaces();
   const pending = await api.pendingReveal();
   if (pending && !pending.error) await reveal(pending);

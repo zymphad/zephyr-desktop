@@ -254,6 +254,7 @@ function register({ store, getServer, getWindow, background, preload }) {
       return {
         lastDir: s.lastDir,
         rescan: s.rescan,
+        columns: s.columns,
         hasApiKey: !!apiKey(),
         mappings: s.mappings,
         nas: s.nas.map(({ id, host, share, username, domain }) => ({ id, host, share, username, domain })),
@@ -297,6 +298,17 @@ function register({ store, getServer, getWindow, background, preload }) {
     }
     return { done, failed };
   }
+
+  // Column widths in px, or null for the defaults.
+  ipcMain.handle(
+    "files:saveColumns",
+    guard((_e, columns) => {
+      const width = (key) => Math.round(Number(columns[key])) || null;
+      saveSettings({
+        columns: columns && { name: width("name"), type: width("type"), size: width("size"), mtime: width("mtime") },
+      });
+    }),
+  );
 
   ipcMain.handle("files:trash", guard((_e, locs) => each(locs, (l) => files.trashOne(l))));
   // The page asks for confirmation in its own dialog before calling this.

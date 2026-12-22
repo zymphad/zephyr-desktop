@@ -65,6 +65,14 @@
         </div>
         <div id="loading" class="loading" hidden>Loading…</div>
         <table id="table" hidden>
+          <colgroup>
+            <col class="c-check" />
+            <col data-col="name" />
+            <col data-col="type" />
+            <col data-col="size" />
+            <col data-col="mtime" />
+            <col class="c-fill" />
+          </colgroup>
           <thead>
             <tr>
               <th class="check"><input id="select-all" type="checkbox" aria-label="Select all" /></th>
@@ -72,6 +80,7 @@
               <th data-sort="type" class="sortable type">Type</th>
               <th data-sort="size" class="sortable num">Size</th>
               <th data-sort="mtime" class="sortable date">Modified</th>
+              <th class="fill" aria-hidden="true"></th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
