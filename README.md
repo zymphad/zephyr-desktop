@@ -48,7 +48,8 @@ One-time setup:
 
 What you can do:
 
-- Browse folders, sort by name, type, size or date, filter, show hidden files.
+- Browse folders, sort by name, type, size or date, filter, show hidden files. Going up returns
+  to your place in the list, with the folder you came from marked.
 - Drag a column's right edge to make it narrower or wider. Double-click the edge to fit the longest
   entry, or right-click it to reset every column. Zephyr remembers the widths.
 - Select with click, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or <kbd>Ctrl</kbd>+<kbd>A</kbd>. The **Select ▾** menu picks

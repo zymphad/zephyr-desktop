@@ -56,6 +56,7 @@ th.num, td.num { text-align: right; }
 td.type { color: var(--muted); }
 tbody tr { border-bottom: 1px solid #1f1f25; }
 tbody tr:hover { background: #1a1a1f; }
+tbody tr.came-from { background: var(--surface-raised); box-shadow: inset 3px 0 0 var(--silo-blue); }
 tbody tr.selected { background: rgba(26, 77, 255, 0.14); }
 td { padding: 0.42rem 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.num, td.date { color: var(--muted); font-variant-numeric: tabular-nums; }

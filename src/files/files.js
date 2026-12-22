@@ -15,6 +15,7 @@ const state = {
   silo: { hasApiKey: false, rescan: true, mappings: [], nas: [], server: null },
   places: { libraries: [], nas: [], mounts: [] },
   lastClicked: null,
+  cameFrom: null, // the subfolder just left, marked in the list after going up
 };
 
 // ── helpers ───────────────────────────────────────────────────────────────
@@ -239,7 +240,7 @@ function render() {
   const list = visibleEntries();
   for (const e of list) {
     const tr = document.createElement("tr");
-    tr.className = `${e.isDir ? "dir" : "file"}${e.hidden ? " hidden-file" : ""}${state.selected.has(e.path) ? " selected" : ""}`;
+    tr.className = `${e.isDir ? "dir" : "file"}${e.hidden ? " hidden-file" : ""}${state.selected.has(e.path) ? " selected" : ""}${e.path === state.cameFrom ? " came-from" : ""}`;
 
     const tdCheck = document.createElement("td");
     tdCheck.className = "check";
@@ -432,11 +433,35 @@ function toggleSelect(entry, range, additive) {
   render();
 }
 
+const scrollPositions = new Map(); // folder → how far its list was scrolled when left
+
+/** The entry in the current folder that is, or contains, the folder just left. */
+function entryLeading(from) {
+  if (!from) return null;
+  const smb = from.startsWith("smb://"); // NAS names ignore case
+  const norm = (p) => (smb ? p.toLowerCase() : p);
+  return state.entries.find((e) => e.isDir && (norm(from) === norm(e.path) || norm(from).startsWith(`${norm(e.path)}/`))) || null;
+}
+
+/** Back where you were after going up; at the top of any other folder. */
+function restorePlace() {
+  const box = document.querySelector(".listing");
+  const row = document.querySelector("tr.came-from");
+  box.scrollTop = row ? scrollPositions.get(state.dir) ?? 0 : 0;
+  if (!row) return;
+  const view = box.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  const header = document.querySelector("#table thead").offsetHeight;
+  if (r.top < view.top + header || r.bottom > view.bottom) row.scrollIntoView({ block: "center", inline: "nearest" });
+}
+
 async function load(dir, keepSelection = false) {
   $("loading").hidden = false;
   try {
     const res = await api.list(dir);
     const changedDir = res.dir !== state.dir;
+    const from = state.dir;
+    if (changedDir && from) scrollPositions.set(from, document.querySelector(".listing").scrollTop);
     state.dir = res.dir;
     state.parent = res.parent;
     state.entries = res.entries;
@@ -445,8 +470,12 @@ async function load(dir, keepSelection = false) {
       const present = new Set(res.entries.map((e) => e.path));
       for (const p of [...state.selected]) if (!present.has(p)) state.selected.delete(p);
     }
-    if (changedDir) $("filter").value = state.filter = "";
+    if (changedDir) {
+      $("filter").value = state.filter = "";
+      state.cameFrom = entryLeading(from)?.path ?? null;
+    }
     render();
+    if (changedDir) restorePlace();
     return true;
   } catch (err) {
     toast(`Couldn't open ${dir}: ${cleanError(err)}`, "error", 9000);
