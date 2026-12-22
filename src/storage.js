@@ -208,6 +208,38 @@ function createStorage({ getCredentials }) {
     return pool.run(a.host, a.share, (tree) => (dir ? tree.renameDirectory(a.path, b.path) : tree.renameFile(a.path, b.path)));
   }
 
+  async function makeDir(loc) {
+    if (await exists(loc)) throw new Error(`“${basename(loc)}” already exists in this folder.`);
+    const p = parse(loc);
+    if (p.kind === "local") return fsp.mkdir(p.path);
+    return pool.run(p.host, p.share, (tree) => tree.createDirectory(p.path));
+  }
+
+  /**
+   * Moves a file or folder into another folder on the same disk or share. The
+   * NAS does it in place, so nothing is copied and size doesn't matter.
+   */
+  async function moveOne(fromLoc, toDir) {
+    const a = parse(fromLoc);
+    const b = parse(toDir);
+    const name = posix.basename(a.path);
+    const samePlace = a.kind === b.kind && (a.kind === "local" || (a.host === b.host && a.share.toLowerCase() === b.share.toLowerCase()));
+    if (!samePlace) throw new Error("Zephyr can only move within the same NAS share.");
+    if (a.path === "/") throw new Error("A whole share can't be moved.");
+    // SMB names ignore case.
+    const norm = (s) => (a.kind === "smb" ? s.toLowerCase() : s).replace(/\/$/, "");
+    if (norm(posix.dirname(a.path)) === norm(b.path)) throw new Error("It's already in that folder.");
+    if (`${norm(b.path)}/`.startsWith(`${norm(a.path)}/`)) throw new Error("A folder can't be moved into itself.");
+    const target = join(toDir, name);
+    if (await exists(target)) throw new Error(`“${name}” already exists there.`);
+    try {
+      await renameOne(fromLoc, target);
+    } catch (err) {
+      if (err.code === "EXDEV") throw new Error("Zephyr can only move within the same disk.");
+      throw err;
+    }
+  }
+
   async function removeOne(loc) {
     const p = parse(loc);
     if (p.kind === "local") return fsp.rm(p.path, { recursive: true, force: false });
@@ -225,7 +257,7 @@ function createStorage({ getCredentials }) {
     return shell.trashItem(p.path);
   }
 
-  return { list, exists, isDir, renameOne, removeOne, trashOne, closeAll: () => pool.closeAll(), drop: (h) => pool.drop(h) };
+  return { list, exists, isDir, makeDir, moveOne, renameOne, removeOne, trashOne, closeAll: () => pool.closeAll(), drop: (h) => pool.drop(h) };
 }
 
 module.exports = { createStorage, testSmb, parse, format, join, dirname, basename, parent, isSmb };

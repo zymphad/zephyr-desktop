@@ -15,6 +15,7 @@
       <button id="up" class="btn icon" type="button" title="Up one folder (Backspace)" aria-label="Up one folder">↑</button>
       <button id="refresh" class="btn icon" type="button" title="Refresh (F5)" aria-label="Refresh">⟳</button>
       <nav id="crumbs" class="crumbs" aria-label="Current folder"></nav>
+      <button id="new-folder" class="btn" type="button" title="New folder here (Ctrl+Shift+N)">New Folder</button>
       <div class="select-wrap">
         <button id="select-menu-btn" class="btn" type="button" aria-haspopup="true" aria-expanded="false" title="Select files by type or name">Select ▾</button>
         <div id="select-menu" class="select-menu" hidden>
@@ -168,6 +169,7 @@
       <span id="selection-count"></span>
       <div class="spacer"></div>
       <button id="act-rename" class="btn" type="button">Rename… <kbd>F2</kbd></button>
+      <button id="act-move" class="btn" type="button">Move… <kbd>F6</kbd></button>
       <button id="act-trash" class="btn" type="button">Move to Trash</button>
       <button id="act-delete" class="btn danger" type="button">Delete… <kbd>Del</kbd></button>
     </footer>
@@ -209,12 +211,26 @@
       </form>
     </dialog>
 
+    <!-- New folder -->
+    <dialog id="folder-dialog">
+      <form method="dialog" id="folder-form" autocomplete="off">
+        <h2>New Folder</h2>
+        <p id="folder-where" class="hint"></p>
+        <label>Name <input id="folder-name" type="text" spellcheck="false" placeholder="Season 01" /></label>
+        <p id="folder-error" class="form-error" hidden></p>
+        <menu>
+          <button id="folder-cancel" class="btn" type="button">Cancel</button>
+          <button id="folder-ok" class="btn primary" type="submit">Create</button>
+        </menu>
+      </form>
+    </dialog>
+
     <!-- Zephyr's own folder browser (no desktop file dialog) -->
     <dialog id="browse-dialog" class="browse">
       <form method="dialog">
-        <h2>Choose a Folder</h2>
+        <h2 id="browse-title">Choose a Folder</h2>
         <div class="browse-places" id="browse-places"></div>
-        <div class="browse-path"><button id="browse-up" class="btn icon small" type="button" aria-label="Up">↑</button><code id="browse-path"></code></div>
+        <div class="browse-path"><button id="browse-up" class="btn icon small" type="button" aria-label="Up">↑</button><code id="browse-path"></code><button id="browse-new" class="btn small" type="button">New Folder</button></div>
         <ul id="browse-list" class="browse-list"></ul>
         <menu>
           <button value="cancel" class="btn" type="submit">Cancel</button>
@@ -232,7 +248,7 @@
           <input id="s-key" type="password" placeholder="sa_…" autocomplete="off" spellcheck="false" />
         </label>
         <p class="hint">Create one in Silo under <strong>Settings → API Keys</strong>. Zephyr uses it to look up where a title's files are and to start rescans.</p>
-        <label class="toggle"><input id="s-rescan" type="checkbox" checked /> Ask Silo to rescan after renaming or deleting</label>
+        <label class="toggle"><input id="s-rescan" type="checkbox" checked /> Ask Silo to rescan after renaming, moving or deleting</label>
         <h3>Library folders</h3>
         <p class="hint">Silo knows each library by the path <em>the NAS</em> uses. Zephyr finds the same folder on your connected NAS shares by itself.</p>
         <button id="s-match" class="btn primary" type="button">Match Automatically</button>

@@ -139,10 +139,11 @@ summary { cursor: pointer; }
 .browse { width: min(46rem, 94vw); }
 .browse-places { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.6rem 0; }
 .browse-path { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }
-.browse-path code { overflow-wrap: anywhere; }
+.browse-path code { flex: 1; overflow-wrap: anywhere; }
 .browse-list { list-style: none; margin: 0; padding: 0.25rem; height: 18rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.6rem; background: var(--background); }
 .browse-list button { width: 100%; text-align: left; background: none; border: 0; color: var(--foreground); font: inherit; padding: 0.4rem 0.5rem; border-radius: 0.4rem; cursor: pointer; }
-.browse-list button:hover { background: var(--surface-raised); }
+.browse-list button:hover:not(:disabled) { background: var(--surface-raised); }
+.browse-list button:disabled { opacity: 0.45; cursor: default; }
 .browse-list .none { color: var(--muted); padding: 0.6rem; }
 .mapping .found { grid-column: 1 / -1; font-size: 0.78rem; color: #2fbf71; }
 .mapping .notfound { grid-column: 1 / -1; font-size: 0.78rem; color: var(--warning, #e0b341); }

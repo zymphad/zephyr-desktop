@@ -1,7 +1,7 @@
 {
   "name": "zephyr",
   "productName": "Zephyr",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Zephyr, a Silo client for Linux",
   "main": "src/main.js",
   "author": "zymphad",

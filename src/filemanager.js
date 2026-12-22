@@ -302,6 +302,30 @@ function register({ store, getServer, getWindow, background, preload }) {
   // The page asks for confirmation in its own dialog before calling this.
   ipcMain.handle("files:delete", guard((_e, locs) => each(locs, (l) => files.removeOne(l))));
 
+  ipcMain.handle(
+    "files:mkdir",
+    guard(async (_event, dir, name) => {
+      name = String(name ?? "").trim();
+      if (!name || name === "." || name === "..") throw new Error("Enter a folder name.");
+      if (NAME_INVALID.test(name) || /[\\:*?"<>|]/.test(name)) throw new Error('Folder names can\'t contain / \\ : * ? " < > |');
+      if (name.endsWith(".")) throw new Error("Folder names can't end with a dot on a NAS.");
+      if (Buffer.byteLength(name) > 255) throw new Error("That name is too long.");
+      const loc = storage.join(location(dir), name);
+      await files.makeDir(loc);
+      return loc;
+    }),
+  );
+
+  // Never overwrites: an item whose name is taken at the destination stays put.
+  ipcMain.handle(
+    "files:move",
+    guard(async (_event, locs, toDir) => {
+      toDir = location(toDir);
+      if (!(await files.isDir(toDir))) throw new Error("The destination folder isn't there any more.");
+      return each(locs, (l) => files.moveOne(l, toDir));
+    }),
+  );
+
   // Renames in two steps (to temporary names, then to the final ones) so that
   // swaps such as "b → a, a → b" work, and never overwrites anything.
   ipcMain.handle(

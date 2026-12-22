@@ -18,6 +18,8 @@ if (location.protocol === "file:") {
       list: (dir) => ipcRenderer.invoke("files:list", dir),
       trash: (paths) => ipcRenderer.invoke("files:trash", paths),
       delete: (paths) => ipcRenderer.invoke("files:delete", paths),
+      mkdir: (dir, name) => ipcRenderer.invoke("files:mkdir", dir, name),
+      move: (paths, toDir) => ipcRenderer.invoke("files:move", paths, toDir),
       rename: (dir, pairs) => ipcRenderer.invoke("files:rename", dir, pairs),
       nasAdd: (cfg) => ipcRenderer.invoke("files:nasAdd", cfg),
       nasRemove: (id) => ipcRenderer.invoke("files:nasRemove", id),

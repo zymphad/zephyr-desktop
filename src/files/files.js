@@ -225,6 +225,7 @@ function render() {
   $("table").hidden = !state.dir;
   $("up").disabled = !state.parent;
   $("refresh").disabled = !state.dir;
+  $("new-folder").disabled = !state.dir;
   const onNas = state.dir?.startsWith("smb://");
   $("act-trash").hidden = !!onNas; // a NAS share has no desktop Trash
 
@@ -346,19 +347,89 @@ async function load(dir, keepSelection = false) {
 
 // ── Silo rescan ───────────────────────────────────────────────────────────
 
-async function rescanAfterChange(dir) {
+async function rescanAfterChange(...dirs) {
   if (!state.silo.rescan || !state.silo.hasApiKey) return;
   try {
-    const { results, unmapped } = await api.scan([dir]);
-    if (unmapped.length) {
+    const { results, unmapped } = await api.scan(dirs);
+    if (unmapped.length && !results.length) {
       toast("Silo wasn't asked to rescan: this folder isn't matched to a Silo library. Open Silo Settings → Match Automatically.", "info", 9000);
       return;
     }
     const failed = results.filter((r) => !r.ok);
     if (failed.length) toast(`Silo rescan failed: ${failed[0].error}`, "error", 9000);
-    else if (results.length) toast(`Silo is rescanning ${results[0].path}`, "ok");
+    else if (results.length) toast(`Silo is rescanning ${results.map((r) => r.path).join(" and ")}`, "ok");
   } catch (err) {
     toast(`Silo rescan failed: ${cleanError(err)}`, "error", 9000);
+  }
+}
+
+// ── new folder / move ─────────────────────────────────────────────────────
+
+const plainPath = (loc) => loc.replace(/^smb:\/\//, "");
+
+/** Asks for a name and creates the folder. Resolves to its location, or null. */
+function newFolder(dir) {
+  return new Promise((resolve) => {
+    const dlg = $("folder-dialog");
+    let made = null;
+    $("folder-where").textContent = `In ${plainPath(dir)}`;
+    $("folder-name").value = "";
+    $("folder-error").hidden = true;
+    $("folder-ok").disabled = false;
+    $("folder-cancel").onclick = () => dlg.close();
+    $("folder-form").onsubmit = async (e) => {
+      e.preventDefault(); // stay open until the folder exists
+      if ($("folder-ok").disabled) return;
+      $("folder-ok").disabled = true;
+      $("folder-error").hidden = true;
+      try {
+        made = await api.mkdir(dir, $("folder-name").value);
+        dlg.close();
+      } catch (err) {
+        $("folder-error").textContent = cleanError(err);
+        $("folder-error").hidden = false;
+        $("folder-ok").disabled = false;
+      }
+    };
+    dlg.addEventListener("close", () => resolve(made), { once: true });
+    dlg.showModal();
+    $("folder-name").focus();
+  });
+}
+
+async function newFolderHere() {
+  if (!state.dir) return toast("Open a folder first.", "error");
+  const made = await newFolder(state.dir);
+  if (!made) return;
+  await load(state.dir, true);
+  toast(`Created “${made.split("/").pop()}”.`, "ok");
+}
+
+async function moveSelected() {
+  const entries = selectedEntries();
+  if (!entries.length) return;
+  const from = state.dir;
+  const n = entries.length;
+  const what = n === 1 ? `“${entries[0].name}”` : `${n} items`;
+  const to = await browseFolder(from, { title: `Move ${what} to…`, ok: "Move Here", moving: entries.map((e) => e.path) });
+  if (!to) {
+    if (state.dir) load(state.dir, true); // a folder may have been created while browsing
+    return;
+  }
+  $("loading").hidden = false;
+  try {
+    const res = await api.move(entries.map((e) => e.path), to);
+    if (res.done.length) toast(`Moved ${res.done.length} item${res.done.length === 1 ? "" : "s"} to ${plainPath(to)}.`, "ok");
+    if (res.failed.length) {
+      const f = res.failed[0];
+      toast(`${res.failed.length} not moved. ${f.path.split("/").pop()}: ${f.error}`, "error", 10000);
+    }
+    // The new place first, so Silo can recognise the files as moved.
+    if (res.done.length) rescanAfterChange(to, from);
+  } catch (err) {
+    toast(`Couldn't move: ${cleanError(err)}`, "error", 10000);
+  } finally {
+    await load(from, true);
   }
 }
 
@@ -552,20 +623,29 @@ async function connectNas(event) {
 
 // ── Zephyr's folder browser ───────────────────────────────────────────────
 
-function browseFolder(start) {
+function browseFolder(start, { title = "Choose a Folder", ok = "Use This Folder", moving = [] } = {}) {
   return new Promise((resolve) => {
     const dlg = $("browse-dialog");
     let current = null;
     let parent = null;
+    let request = 0;
+    $("browse-title").textContent = title;
+    $("browse-ok").textContent = ok;
 
     const show = async (loc) => {
+      const mine = ++request;
       const list = $("browse-list");
+      // Nothing can be picked until the folder shown is the folder used.
+      current = null;
+      $("browse-ok").disabled = $("browse-new").disabled = $("browse-up").disabled = true;
+      $("browse-path").textContent = plainPath(loc);
       list.replaceChildren();
       try {
         const res = await api.list(loc);
+        if (mine !== request) return;
         current = res.dir;
         parent = res.parent;
-        $("browse-path").textContent = current;
+        $("browse-path").textContent = plainPath(current);
         const dirs = res.entries.filter((e) => e.isDir && !e.hidden).sort((a, b) => naturalCompare(a.name, b.name));
         if (!dirs.length) {
           const li = document.createElement("li");
@@ -578,20 +658,29 @@ function browseFolder(start) {
           const b = document.createElement("button");
           b.type = "button";
           b.textContent = `📁 ${d.name}`;
+          b.disabled = moving.includes(d.path); // a folder can't go into itself
           b.addEventListener("click", () => show(d.path));
           li.append(b);
           list.append(li);
         }
       } catch (err) {
-        $("browse-path").textContent = `${loc}: ${cleanError(err)}`;
+        if (mine !== request) return;
+        $("browse-path").textContent = `${plainPath(loc)}: ${cleanError(err)}`;
       }
       $("browse-up").disabled = !parent;
-      $("browse-ok").disabled = !current;
+      $("browse-new").disabled = !current;
+      $("browse-ok").disabled = !current || (moving.length > 0 && current === state.dir);
     };
 
     const places = $("browse-places");
     places.replaceChildren();
-    for (const p of [...state.places.nas, ...state.places.mounts]) {
+    let shortcuts = [...state.places.nas, ...state.places.mounts];
+    if (moving.length) {
+      // Moves stay on one share or on this computer, so only offer those.
+      const share = (loc) => (/^smb:\/\/[^/]+\/[^/]+/i.exec(loc)?.[0] || "local").toLowerCase();
+      shortcuts = [...state.places.libraries, ...shortcuts].filter((p) => share(p.location) === share(moving[0]));
+    }
+    for (const p of shortcuts) {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "chip";
@@ -600,6 +689,10 @@ function browseFolder(start) {
       places.append(chip);
     }
     $("browse-up").onclick = () => parent && show(parent);
+    $("browse-new").onclick = async () => {
+      const made = current && (await newFolder(current));
+      if (made) show(made);
+    };
     dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok" ? current : null), { once: true });
     dlg.returnValue = "";
     dlg.showModal();
@@ -929,7 +1022,9 @@ for (const th of document.querySelectorAll("th.sortable")) {
     render();
   });
 }
+$("new-folder").addEventListener("click", newFolderHere);
 $("act-rename").addEventListener("click", openRename);
+$("act-move").addEventListener("click", moveSelected);
 $("act-trash").addEventListener("click", trashSelected);
 $("act-delete").addEventListener("click", deleteSelected);
 $("rename-close").addEventListener("click", () => ($("rename-panel").hidden = true));
@@ -973,6 +1068,12 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "F2" && state.selected.size) {
     e.preventDefault();
     openRename();
+  } else if (e.key === "F6" && state.selected.size) {
+    e.preventDefault();
+    moveSelected();
+  } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "n" && state.dir) {
+    e.preventDefault();
+    newFolderHere();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && state.dir) {
     e.preventDefault();
     visibleEntries().forEach((x) => state.selected.add(x.path));

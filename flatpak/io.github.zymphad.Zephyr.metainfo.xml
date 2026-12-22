@@ -46,6 +46,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.2.4" date="2026-12-21">
+      <description>
+        <p>The file manager can create folders and move files and folders within a NAS share or disk.</p>
+      </description>
+    </release>
     <release version="0.2.3" date="2026-12-21">
       <description>
         <p>Aims to fix videos that play sound and subtitles but no picture on Auto quality: Zephyr no longer forces graphics-card video decoding on, and Compatible Playback on Auto now also turns off Silo's in-app decode engine and direct play of 10-bit H.264.</p>

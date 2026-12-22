@@ -52,6 +52,9 @@ What you can do:
 - Select with click, <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or <kbd>Ctrl</kbd>+<kbd>A</kbd>. The **Select ▾** menu picks
   every file of a type (all NFO files, all JPG images…), every name matching a pattern such as
   `*-thumb.jpg, *.nfo`, or inverts the selection (<kbd>Ctrl</kbd>+<kbd>I</kbd>).
+- **New Folder** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>) creates a folder where you are.
+- **Move…** (<kbd>F6</kbd>) moves the selected files and folders to a folder you pick, on the same NAS
+  share or the same disk. It never overwrites: an item whose name is taken there stays where it was.
 - **Delete** asks first. Files deleted over SMB are gone for good unless the NAS Recycle Bin is on
   for that share (TOS → Control Panel → Shared Folder). Folders on this computer can use **Move to Trash**.
 - **Batch rename** (<kbd>F2</kbd>) with a live preview: find/replace (plain or regex), a name template
@@ -59,7 +62,7 @@ What you can do:
   `{tmdb}`, `{imdb}` and `{parent}`, case changes, and dots to spaces. Open File Source fills in the
   title, year and IDs from Silo. `{tvdb-{tvdb}}` gives `{tvdb-81189}`, and a tag or `()` left empty is
   dropped. Duplicate names, names a NAS refuses and overwrites are blocked before anything changes.
-- **Silo rescans what changed.** After a rename or delete, Zephyr asks Silo to rescan just that folder.
+- **Silo rescans what changed.** After a rename, move or delete, Zephyr asks Silo to rescan just that folder.
 
 Folders mounted on this computer (`/mnt`, `/media`, `/run/media`, GVFS) are listed under
 *On This Computer* too. For a mount elsewhere:
