@@ -85,6 +85,20 @@ function installMpvElement(bridge) {
     return true;
   }
 
+  // On Auto, Silo converts a video when a speed test says that the connection
+  // is less than a quarter faster than the file needs. That turns HDR into SDR,
+  // and the quick test often reads low. mpv buffers well ahead, so Auto starts
+  // with the original here. The server still applies a limit it learned from
+  // real buffering, the viewer's Maximum bitrate and its own bitrate limits,
+  // and Silo's player still lowers the quality when playback keeps buffering.
+  const FASTEST_KBPS = 1_000_000;
+  function preferOriginal(body) {
+    if (body.quality_preference !== "auto") return;
+    if (body.bandwidth_estimate_kbps != null && body.bandwidth_estimate_source !== "probe") return;
+    body.bandwidth_estimate_kbps = FASTEST_KBPS;
+    if (body.client_features?.includes("buffering_quality_v1")) body.bandwidth_estimate_source = "probe";
+  }
+
   /** The audio track the server's latest plan selected, for the file it plans to send. */
   let plannedAudio = null;
   let plan = null;
@@ -110,7 +124,10 @@ function installMpvElement(bridge) {
     if (isPlayback) {
       try {
         const body = JSON.parse(init.body);
-        if (describeMpv(body)) request = { ...init, body: JSON.stringify(body) };
+        if (describeMpv(body)) {
+          preferOriginal(body);
+          request = { ...init, body: JSON.stringify(body) };
+        }
       } catch {
         // not JSON
       }
@@ -185,6 +202,22 @@ function installMpvElement(bridge) {
 
   // ── Playback information ──────────────────────────────────────────────────
 
+  /** Whether mpv plays the file itself, or why the server changes it. */
+  function describeStream() {
+    if (!plan) return "—";
+    if (plan.delivery === "original_http") return "Original file";
+    if (plan.delivery !== "server_transcode_hls") return "Repackaged by the server";
+    const reason = plan.bandwidth_limit
+      ? "earlier buffering"
+      : {
+          quality_bandwidth_limit: "slow connection",
+          quality_bandwidth_cap: "bitrate limit",
+          quality_fixed_rung: "chosen quality",
+          subtitle_burn_in_required: "subtitles",
+        }[plan.decision_reason];
+    return reason ? `Converted: ${reason}` : "Converted by the server";
+  }
+
   /** Adds what mpv sends to the screen to Silo's playback information, while that is open. */
   function showOutput({ output, element }) {
     const panel = element.parentElement?.querySelector('[role="region"].hud-panel-scroll section:has(> dl)')?.parentElement;
@@ -196,11 +229,12 @@ function installMpvElement(bridge) {
       section.dataset.zephyrOutput = "";
       section.querySelector("h3").textContent = "mpv";
       const [row] = section.querySelectorAll("dl > div");
-      section.querySelector("dl").replaceChildren(row, row.cloneNode(true));
+      section.querySelector("dl").replaceChildren(row, row.cloneNode(true), row.cloneNode(true));
       panel.prepend(section);
     }
     const range = output.video ? (output.screen ? "HDR" : "SDR, converted from HDR") : output.screen ? "SDR video, HDR screen" : "SDR";
     const rows = [
+      ["Stream", describeStream()],
       ["Picture", range],
       ["Decoder", output.decoder === "no" ? "Processor" : `Graphics card (${output.decoder})`],
     ];

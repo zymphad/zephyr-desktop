@@ -64,6 +64,14 @@ Silage works the same way, but reads KDE's settings file to find out. The compos
 covers other desktops and follows the window to another screen.
 
 *Playback info* in the player's **⋯** menu says which one is happening, under *mpv → Picture*.
+*Stream*, above it, says whether mpv plays the original file or the server converts it, and why. A
+converted video is always SDR.
+
+Silo's Auto quality converts a video when a speed test finds the connection less than a quarter faster
+than the file needs. Zephyr starts with the original instead. Quality still goes down when playback keeps
+buffering, and the server then remembers a limit for 20 minutes to a day; *Restore quality* in the player
+clears it.
+
 *Settings → HDR on HDR Screens* turns HDR output off, from the next video on. While HDR is shown, plain
 text subtitles use Silo's *HDR* or *Dolby Vision* subtitle brightness.
 
