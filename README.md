@@ -24,6 +24,7 @@ server ships them. On top of that it adds what a browser tab can't:
   10-bit and MKV, instead of converting it. See [how it works](docs/mpv-player.md).
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
+- **Zephyr's version in Silo's admin panel**, at the foot of the sidebar under the server's build.
 - **No screen blanking** while something is playing.
 - **Tray icon** with show/hide, server switching and *Close to Tray*.
 - Window size and position remembered, single instance, fullscreen on <kbd>F11</kbd>.

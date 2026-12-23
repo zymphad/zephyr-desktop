@@ -36,6 +36,7 @@ if (location.protocol === "file:") {
 } else if (location.protocol === "https:" || location.protocol === "http:") {
   if (ipcRenderer.sendSync("silo:compatiblePlayback")) guardPlaybackCapabilities();
   addOpenFileSource();
+  addVersionToAdmin();
   if (window.top === window && ipcRenderer.sendSync("mpv:enabled")) playWithMpv();
 }
 
@@ -280,6 +281,37 @@ function addOpenFileSource() {
       // show/movie page's own menu is not, and belongs to the page's title.
       const item = el.closest('[data-slot="dropdown-menu-content"]') ? cardItem(el) : pageItem();
       if (item) inject(el, item);
+    }
+  }
+
+  const start = () => {
+    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+    scan();
+  };
+  if (document.body) start();
+  else window.addEventListener("DOMContentLoaded", start, { once: true });
+}
+
+// ── Version in the admin panel ──────────────────────────────────────────────
+// Silo's admin sidebar ends with a box naming the server's build. Zephyr adds
+// one like it with its own version.
+function addVersionToAdmin() {
+  const MARK = "data-zephyr-version";
+  const version = ipcRenderer.sendSync("silo:version");
+
+  function scan() {
+    if (!location.pathname.startsWith("/admin")) return;
+    // Both the sidebar and, in a narrow window, the drawer that replaces it.
+    for (const sidebar of document.querySelectorAll("aside[data-layout]")) {
+      if (sidebar.querySelector(`[${MARK}]`)) continue;
+      const build = sidebar.querySelector(":scope > div:last-child > div:first-child");
+      if (build?.childElementCount !== 2 || !build.lastElementChild.classList.contains("font-mono")) continue;
+      const box = build.cloneNode(true);
+      box.setAttribute(MARK, "");
+      box.firstElementChild.textContent = "Zephyr";
+      box.lastElementChild.textContent = version;
+      box.lastElementChild.removeAttribute("title");
+      build.after(box);
     }
   }
 

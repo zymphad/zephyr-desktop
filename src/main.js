@@ -502,6 +502,9 @@ function fromLocalPage(event) {
   return url.startsWith("file://");
 }
 
+ipcMain.on("silo:version", (event) => {
+  event.returnValue = app.getVersion();
+});
 ipcMain.on("silo:compatiblePlayback", (event) => {
   event.returnValue = store.get("compatiblePlayback") !== false;
 });

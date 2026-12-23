@@ -12,6 +12,16 @@ APP_ID=io.github.zymphad.Zephyr
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+missing=()
+for tool in node npm flatpak flatpak-builder; do
+  command -v "$tool" >/dev/null || missing+=("$tool")
+done
+if ((${#missing[@]})); then
+  echo "Missing: ${missing[*]}" >&2
+  echo "On CachyOS / Arch: sudo pacman -S --needed nodejs npm flatpak flatpak-builder" >&2
+  exit 1
+fi
+
 echo "==> Building the Electron app"
 npm ci
 npx electron-builder --linux dir --publish never
