@@ -36,7 +36,9 @@ flatpak-builder --user --install-deps-from=flathub --force-clean \
   --repo=build/repo ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"} build/flatpak "flatpak/${APP_ID}.yml"
 
 echo "==> Bundling"
+# ZEPHYR_UPDATE_URL is set for releases: where the installed app looks for updates.
 flatpak build-bundle build/repo build/zephyr.flatpak "$APP_ID" \
+  ${ZEPHYR_UPDATE_URL:+"--repo-url=$ZEPHYR_UPDATE_URL"} \
   --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 
 echo

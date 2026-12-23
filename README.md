@@ -76,7 +76,16 @@ Folders mounted on this computer (`/mnt`, `/media`, `/run/media`, GVFS) are list
 
 ## Install on CachyOS
 
-### From a release / CI build
+### With automatic updates
+
+```sh
+flatpak install --user https://zymphad.github.io/zephyr-desktop/zephyr.flatpakref
+```
+
+New releases then show up in Shelly, Discover and `flatpak update` like any other Flatpak's.
+Install it with `--user`: the update source isn't signed, and Flatpak refuses that for system-wide installs.
+
+### From a file
 
 Download `zephyr.flatpak` from the latest
 [GitHub Actions run](../../actions/workflows/flatpak.yml) or [release](../../releases), then:

@@ -1,0 +1,52 @@
+name: Updates
+
+# Offers the newest release to Flatpak, so that Discover, Shelly and
+# `flatpak update` find it. Needs Settings → Pages → Source: GitHub Actions.
+on:
+  # After the Flatpak workflow has attached zephyr.flatpak to a release. Started
+  # this way, and not by the release itself, it runs for the main branch, which
+  # is the only one GitHub lets publish to Pages by default.
+  workflow_run:
+    workflows: [Flatpak]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  updates:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+
+      - name: Download the newest release
+        run: gh release download --pattern zephyr.flatpak
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Make the update repository
+        run: ./flatpak/make-update-repo.sh zephyr.flatpak site "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
