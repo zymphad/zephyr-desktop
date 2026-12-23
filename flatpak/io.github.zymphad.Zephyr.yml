@@ -81,6 +81,9 @@ modules:
         commit: 4a05d8127f525943ebf45fdc6497c9e665947f0d
   - name: libplacebo
     buildsystem: meson
+    # Meson would pick lib64, where the mpv build doesn't look.
+    build-options:
+      libdir: /app/lib
     config-opts:
       - -Dvulkan=enabled
       - -Dshaderc=enabled
