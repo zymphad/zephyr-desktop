@@ -12,9 +12,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { Mpv, mpvHasOption, mpvUsable } = require("./mpv");
-const { inputEventsFor, overlaySize, mpvVolume, endedEarly, srtFrom, subtitleLook } = require("./convert");
+const { inputEventsFor, overlaySize, mpvVolume, endedEarly, srtFrom, subtitleLook, isHdr } = require("./convert");
 
 const OVERLAY_ID = 1;
+/** What reaches the screen, for Silo's playback information. */
+const OUTPUT = ["video-params/gamma", "video-target-params/gamma", "hwdec-current"];
 const WATCH_PATH = /^\/watch\/[^/]+$/;
 /** Redraws per second for the controls and subtitles. */
 const OVERLAY_FPS = 30;
@@ -43,7 +45,7 @@ function ownSubtitleOptions() {
   }
 }
 
-function mpvOptions({ title, bounds, maximized, fullscreen, userAgent }) {
+function mpvOptions({ title, bounds, maximized, fullscreen, userAgent, hdr }) {
   const options = {
     idle: "yes",
     "force-window": "yes",
@@ -65,8 +67,11 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent }) {
     "gpu-context": "waylandvk,x11vk,wayland,x11egl",
     // Hardware decoding where it is known to work, otherwise the processor.
     hwdec: "auto-safe",
-    // Hand HDR to screens that have it on, tone-map for the others.
+    // The compositor says whether the screen the window is on has HDR turned on.
+    // If so the picture is sent as HDR, otherwise mpv tone-maps it. This follows
+    // the window to another screen, and HDR being switched while a video plays.
     "target-colorspace-hint": "auto",
+    ...(hdr ? {} : { "target-trc": "gamma2.2", "target-prim": "bt.709", "target-peak": "203" }),
     deband: "yes",
     cache: "yes",
     "demuxer-max-bytes": "512MiB",
@@ -134,6 +139,7 @@ function register({ store, getMainWindow, getServer }) {
           maximized: main.isMaximized() && !wasFullscreen,
           fullscreen: wasFullscreen,
           userAgent: main.webContents.getUserAgent(),
+          hdr: store.get("hdrOutput") !== false,
         }),
       );
       this.mpv.on("exit", (err) => this.onMpvExit(err));
@@ -349,6 +355,7 @@ function register({ store, getMainWindow, getServer }) {
           if (!this.loaded || typeof value !== "number" || now - (this.lastTime || 0) < 200) break;
           this.lastTime = now;
           this.toPage("time", { time: value });
+          if (now - (this.lastOutput || 0) > 1000) this.reportOutput();
           break;
         }
         case "duration":
@@ -375,6 +382,15 @@ function register({ store, getMainWindow, getServer }) {
           if (value && this.loaded) this.onEnded();
           break;
       }
+    }
+
+    /** Asked for now and then, because mpv doesn't announce that the screen's HDR was switched. */
+    async reportOutput() {
+      this.lastOutput = Date.now();
+      const { token } = this;
+      const [video, screen, decoder] = await Promise.all(OUTPUT.map((name) => this.mpv.get(name).catch(() => null)));
+      if (this.closed || token !== this.token || !video || !screen) return;
+      this.toPage("output", { video: isHdr(video), screen: isHdr(screen), decoder: decoder || "no" });
     }
 
     onEnded() {
@@ -430,6 +446,7 @@ function register({ store, getMainWindow, getServer }) {
       // A restart that belongs to the load, or to a seek already replaced by
       // another, does not finish the page's latest seek.
       this.toPage("showing", { time: time || 0, settled: !seeking && !this.seeksInFlight });
+      this.reportOutput();
     }
 
     async seek(time) {

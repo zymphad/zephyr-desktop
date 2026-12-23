@@ -22,6 +22,7 @@ server ships them. On top of that it adds what a browser tab can't:
 - **Plays with mpv.** Films and episodes play in [mpv](https://mpv.io), with Silo's own controls,
   subtitles and progress on top. On Auto the server can send the original file, including HEVC,
   10-bit and MKV, instead of converting it. See [how it works](docs/mpv-player.md).
+- **HDR.** On a Wayland desktop such as KDE Plasma, HDR videos are shown in HDR when the screen has HDR turned on.
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
 - **Zephyr's version in Silo's admin panel**, at the foot of the sidebar under the server's build.

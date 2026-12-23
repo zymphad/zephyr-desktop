@@ -51,6 +51,25 @@ Silo has no interface for this, so `src/mpv/preload.js` reads the choice from th
 components. If a Silo update changes those, or mpv can't show a track, Silo's page draws the
 subtitles over the video instead.
 
+## HDR
+
+HDR reaches the screen only from a native Wayland window, which mpv's is. mpv asks the compositor
+what the screen shows:
+
+- **HDR is on for that screen** (Plasma: *System Settings → Display → Enable HDR*): the picture goes out as
+  HDR (PQ), tone-mapped to the brightness the screen reports.
+- **HDR is off, or it is an ordinary screen**: mpv converts HDR to normal brightness and colour.
+
+Silage works the same way, but reads KDE's settings file to find out. The compositor's answer also
+covers other desktops and follows the window to another screen.
+
+*Playback info* in the player's **⋯** menu says which one is happening, under *mpv → Picture*.
+*Settings → HDR on HDR Screens* turns HDR output off, from the next video on. While HDR is shown, plain
+text subtitles use Silo's *HDR* or *Dolby Vision* subtitle brightness.
+
+Dolby Vision is shown as HDR. Silage's switch of the monitor into Dolby Vision mode needs a modified
+KWin, so Zephyr doesn't have it.
+
 ## When mpv isn't used
 
 - *Settings → Play Videos with mpv* is off, or mpv isn't installed (outside the Flatpak).

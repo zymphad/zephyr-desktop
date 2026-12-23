@@ -183,6 +183,34 @@ function installMpvElement(bridge) {
     }
   }
 
+  // ── Playback information ──────────────────────────────────────────────────
+
+  /** Adds what mpv sends to the screen to Silo's playback information, while that is open. */
+  function showOutput({ output, element }) {
+    const panel = element.parentElement?.querySelector('[role="region"].hud-panel-scroll section:has(> dl)')?.parentElement;
+    if (!panel || !output) return;
+    let section = panel.querySelector("[data-zephyr-output]");
+    if (!section) {
+      section = panel.querySelector("section:has(> dl > div)")?.cloneNode(true);
+      if (!section) return;
+      section.dataset.zephyrOutput = "";
+      section.querySelector("h3").textContent = "mpv";
+      const [row] = section.querySelectorAll("dl > div");
+      section.querySelector("dl").replaceChildren(row, row.cloneNode(true));
+      panel.prepend(section);
+    }
+    const range = output.video ? (output.screen ? "HDR" : "SDR, converted from HDR") : output.screen ? "SDR video, HDR screen" : "SDR";
+    const rows = [
+      ["Picture", range],
+      ["Decoder", output.decoder === "no" ? "Processor" : `Graphics card (${output.decoder})`],
+    ];
+    section.querySelectorAll("dl > div").forEach((row, i) => {
+      const [label, value] = row.children;
+      if (label.textContent !== rows[i][0]) label.textContent = rows[i][0];
+      if (value.textContent !== rows[i][1]) value.textContent = value.title = rows[i][1];
+    });
+  }
+
   let pageDraws = false;
   function setPageDraws(on) {
     pageDraws = on;
@@ -252,6 +280,13 @@ function installMpvElement(bridge) {
       this.player.send("subtitles", { ...message, id: ++this.id });
     }
 
+    /** Silo has a subtitle brightness for each kind of picture. It doesn't know that mpv shows HDR. */
+    range(controls, plan) {
+      if (!this.player.output?.screen || !this.player.output.video) return controls.activeDynamicRange;
+      const dolbyVision = plan.claims?.video?.dolby_vision || plan.effective_recipe?.dynamic_range === "dolby_vision";
+      return dolbyVision ? "dolbyVision" : "hdr";
+    }
+
     update(now) {
       if (now - this.checkedAt < 150 || this.player.ready < 2) return;
       this.checkedAt = now;
@@ -263,7 +298,7 @@ function installMpvElement(bridge) {
         return;
       }
       const { controls, plan, look, brightness } = state;
-      this.tell("subtitle-look", { look, brightness: brightness?.[controls.activeDynamicRange] ?? 100 });
+      this.tell("subtitle-look", { look, brightness: brightness?.[this.range(controls, plan)] ?? 100 });
       const bar = controls.visible && this.player.element.parentElement?.querySelector("[data-player-seek-slider]")?.getBoundingClientRect();
       this.tell("subtitle-lift", { lift: bar && bar.top > innerHeight / 2 ? Math.round((1 - bar.top / innerHeight) * 1000) / 1000 : 0 });
 
@@ -636,6 +671,7 @@ function installMpvElement(bridge) {
       const time = this.currentTime;
       const playing = this.moving && !this.isPaused && !this.isSeeking && !this.stalled && this.ready >= 3;
       this.subtitles.update(now);
+      showOutput(this);
       for (const track of this.tracks) track.update(time);
       if (playing && now - this.lastTimeupdate >= 250) {
         this.lastTimeupdate = now;
@@ -750,6 +786,9 @@ function installMpvElement(bridge) {
             this.fire("pause");
           }
           this.fire("ended");
+          break;
+        case "output":
+          this.output = data;
           break;
         case "subtitles-shown":
           settleWaiting(true, data.stream);

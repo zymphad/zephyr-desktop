@@ -116,4 +116,10 @@ function subtitleLook(look, brightness = 100, lift = 0) {
   };
 }
 
-module.exports = { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook };
+
+/** Whether mpv's name for a transfer function means HDR. */
+function isHdr(gamma) {
+  return ["pq", "hlg", "scrgb"].includes(gamma);
+}
+
+module.exports = { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook, isHdr };

@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook } = require("../src/mpv/convert");
+const { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook, isHdr } = require("../src/mpv/convert");
 
 test("the page keeps its size on small windows and is capped on 4K", () => {
   assert.deepEqual(overlaySize({ w: 1440, h: 900, scale: 1 }), { width: 1440, height: 900, zoom: 1 });
@@ -57,4 +57,8 @@ test("Silo's subtitle appearance becomes mpv options", () => {
   assert.equal(yellow["sub-align-y"], "top");
   assert.equal(yellow["sub-margin-y"], 50); // the control bar is at the other end
   assert.equal(subtitleLook({}, 100, 0.2)["sub-margin-y"], 168);
+});
+
+test("HDR is told from mpv's transfer names", () => {
+  assert.deepEqual(["pq", "hlg", "gamma2.2", "bt.1886", undefined].map(isHdr), [true, true, false, false, false]);
 });

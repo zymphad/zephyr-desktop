@@ -440,8 +440,15 @@ function buildAppMenu() {
               store.set("mpvPlayer", item.checked);
               if (!item.checked) player?.stop();
               win?.webContents.reload();
-              buildAppMenu(); // the two settings below apply without mpv only
+              buildAppMenu(); // the settings below depend on it
             },
+          },
+          {
+            label: "HDR on HDR Screens",
+            type: "checkbox",
+            enabled: !!player?.enabled(),
+            checked: store.get("hdrOutput") !== false,
+            click: (item) => store.set("hdrOutput", item.checked), // from the next video on
           },
           {
             label: "Compatible Playback on Auto",
