@@ -23,6 +23,8 @@ const OVERLAY_FPS = 30;
 const PAGE_CSS = `
   html, body, #root, .player-container, .player-container > video { background: transparent !important; }
   ::-webkit-scrollbar { background: transparent; }
+  /* Minimizing has no meaning in a window that only plays the video: leave with Exit. */
+  .hud-top-chrome > button:has(> .lucide-chevron-down) { display: none !important; }
   /* mpv draws the subtitles, unless preload.js says otherwise. */
   html:not(.zephyr-page-subtitles) .JASSUB, html:not(.zephyr-page-subtitles) .player-container > canvas { display: none !important; }
 `;
