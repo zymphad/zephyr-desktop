@@ -665,13 +665,26 @@ function installMpvElement(bridge) {
       this.positionAt = performance.now();
     }
 
+    /** Silo hides the cursor with its controls. Chromium only notices that while it has the mouse over the page. */
+    followCursor() {
+      const box = this.element.parentElement;
+      const hidden = !!box && getComputedStyle(box).cursor === "none";
+      if (hidden === this.cursorHidden) return;
+      this.cursorHidden = hidden;
+      this.send("cursor", { hidden });
+    }
+
     tick(now) {
       if (current !== this) return;
       this.frame = requestAnimationFrame(this.tick);
       const time = this.currentTime;
       const playing = this.moving && !this.isPaused && !this.isSeeking && !this.stalled && this.ready >= 3;
       this.subtitles.update(now);
-      showOutput(this);
+      if (now - (this.lookedAt || 0) > 100) {
+        this.lookedAt = now;
+        this.followCursor();
+        showOutput(this);
+      }
       for (const track of this.tracks) track.update(time);
       if (playing && now - this.lastTimeupdate >= 250) {
         this.lastTimeupdate = now;

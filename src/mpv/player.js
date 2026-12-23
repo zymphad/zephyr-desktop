@@ -189,9 +189,6 @@ function register({ store, getMainWindow, getServer }) {
       wc.setFrameRate(OVERLAY_FPS);
       wc.on("paint", (_event, _dirty, image) => this.draw(image));
       wc.on("dom-ready", () => wc.insertCSS(PAGE_CSS).catch(() => {}));
-      wc.on("cursor-changed", (_event, type) => {
-        this.mpv.set("cursor-autohide", type === "none" ? "always" : "no").catch(() => {});
-      });
       wc.on("page-title-updated", (_event, title) => {
         this.mpv.set("title", title && title !== "Silo" ? `${title} — Zephyr` : "Zephyr").catch(() => {});
       });
@@ -466,7 +463,7 @@ function register({ store, getMainWindow, getServer }) {
     // ── The page to mpv ─────────────────────────────────────────────────────
 
     async onPage(type, data) {
-      if (type !== "load" && type !== "fullscreen" && data.token !== this.token) return;
+      if (type !== "load" && type !== "fullscreen" && type !== "cursor" && data.token !== this.token) return;
       switch (type) {
         case "load":
           return this.load(data);
@@ -495,6 +492,8 @@ function register({ store, getMainWindow, getServer }) {
           return this.placeVideo(data);
         case "fullscreen":
           return this.mpv.set("fullscreen", !!data.on);
+        case "cursor":
+          return this.mpv.set("cursor-autohide", data.hidden ? "always" : "no");
       }
     }
 
