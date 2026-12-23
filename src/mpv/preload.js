@@ -87,11 +87,20 @@ function installMpvElement(bridge) {
 
   /** The audio track the server's latest plan selected, for the file it plans to send. */
   let plannedAudio = null;
+  let plan = null;
   function notePlan(value) {
-    const plan = value?.playback_plan ?? value?.plan;
-    if (!plan || typeof plan !== "object" || !plan.stream) return;
+    const latest = value?.playback_plan ?? value?.plan;
+    if (!latest || typeof latest !== "object" || !latest.stream) return;
+    plan = latest;
     const index = plan.delivery === "original_http" ? plan.selected_tracks?.audio?.index : null;
     plannedAudio = Number.isInteger(index) ? index : null;
+  }
+
+  /** The stream in the file mpv plays that holds this subtitle track, or null when mpv has to be given one. */
+  function subtitleStream(from, index) {
+    if (from?.delivery !== "original_http" || from.subtitle?.mode === "burn_in") return null;
+    const entry = from.subtitle?.inventory?.find((item) => item.combined_index === index);
+    return entry?.source === "embedded" && Number.isInteger(entry.stream_index) ? entry.stream_index : null;
   }
 
   const nativeFetch = window.fetch;
@@ -106,6 +115,9 @@ function installMpvElement(bridge) {
         // not JSON
       }
     }
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    const spared = await spareSubtitleDownload(url);
+    if (spared) return spared;
     const response = await nativeFetch.call(this, input, request);
     if (isPlayback && response.ok) {
       await response
@@ -114,7 +126,7 @@ function installMpvElement(bridge) {
         .then(notePlan)
         .catch(() => {});
     }
-    if (response.ok) keepSubtitleFile(new URL(input instanceof Request ? input.url : input, location.href), response);
+    if (response.ok) keepSubtitleFile(url, response);
     return response;
   };
 
@@ -139,9 +151,42 @@ function installMpvElement(bridge) {
     }
   }
 
+  // For an ASS track, or its fonts, the server reads the whole video file. That
+  // can take minutes and slows the video down, for a track that mpv already
+  // has. Silo's player gets an empty script instead once mpv shows the track.
+  const spares = new Set();
+  const waiting = [];
+  async function spareSubtitleDownload(url) {
+    const [, number, kind] = /\/subtitles\/(\d+)(\.ass|\.ssa|\/fonts)$/i.exec(url.pathname) || [];
+    if (!kind) return null;
+    const stream = subtitleStream(plan, Number(number));
+    if (stream === null) return null;
+    const drawn = await new Promise((resolve) => waiting.push({ stream, resolve }));
+    if (!drawn) return null;
+    spares.add(url.pathname);
+    return kind === "/fonts"
+      ? Response.json({ items: [] })
+      : new Response("[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Text\n");
+  }
+  function settleWaiting(drawn, stream) {
+    for (const item of waiting.splice(0)) {
+      if (stream === undefined || item.stream === stream) item.resolve(drawn);
+      else waiting.push(item);
+    }
+  }
+  /** Loads a script that Silo's player was spared and now needs, after a change of quality. */
+  function loadSpared(track) {
+    for (const address of [track.url, track.font_bundle_url]) {
+      const url = address && new URL(address, location.href);
+      if (!url || !spares.delete(url.pathname)) continue;
+      nativeFetch(url).then((response) => response.ok && keepSubtitleFile(url, response)).catch(() => {});
+    }
+  }
+
   let pageDraws = false;
   function setPageDraws(on) {
     pageDraws = on;
+    if (on) settleWaiting(false);
     document.documentElement.classList.toggle("zephyr-page-subtitles", on);
   }
 
@@ -202,6 +247,8 @@ function installMpvElement(bridge) {
     show(key, message) {
       if (key === this.key) return;
       this.key = key;
+      // Silo's "loading subtitles" is about its own copy.
+      document.documentElement.classList.toggle("zephyr-subtitles-in-file", message.kind === "stream");
       this.player.send("subtitles", { ...message, id: ++this.id });
     }
 
@@ -227,19 +274,20 @@ function installMpvElement(bridge) {
       }
       const delay = (controls.subtitleDelayMs || 0) / 1000;
       const origin = plan.timeline?.timeline_offset_seconds || 0;
-      const entry = plan.subtitle.inventory.find((item) => item.combined_index === track.index);
+      const stream = subtitleStream(plan, track.index);
       const choice = `${plan.plan_id} ${track.index}`;
       if (this.refused === choice) return this.leaveToPage();
 
-      if (plan.delivery === "original_http" && track.source === "embedded" && Number.isInteger(entry?.stream_index)) {
+      if (stream !== null) {
         setPageDraws(false);
         this.tell("subtitle-delay", { delay });
-        return this.show(`${choice} stream`, { kind: "stream", stream: entry.stream_index, choice });
+        return this.show(`${choice} stream`, { kind: "stream", stream, choice });
       }
       if (/^(ass|ssa)$/i.test(track.codec || "")) {
         setPageDraws(false);
         const path = new URL(track.url, location.href).pathname;
         const text = scripts.get(path);
+        loadSpared(track);
         if (text === undefined) return this.show("none", { kind: "none" }); // still loading
         const own = fonts.get(path.replace(/\.\w+$/, "")) || [];
         this.tell("subtitle-delay", { delay: delay - origin });
@@ -374,6 +422,7 @@ function installMpvElement(bridge) {
       this.tracks = [];
       this.subtitles = new Subtitles(this);
       const audio = plannedAudio;
+      const subtitle = subtitleStream(plan, plan?.selected_tracks?.subtitle?.index);
       // Silo often sets the start position right after the address.
       queueMicrotask(() => {
         if (current !== this) return;
@@ -381,6 +430,7 @@ function installMpvElement(bridge) {
         this.send("load", {
           url: new URL(url, location.href).href,
           audio,
+          subtitle,
           start: this.target,
           paused: this.isPaused,
           volume: this.volumeValue,
@@ -700,6 +750,9 @@ function installMpvElement(bridge) {
             this.fire("pause");
           }
           this.fire("ended");
+          break;
+        case "subtitles-shown":
+          settleWaiting(true, data.stream);
           break;
         case "subtitles-failed":
           this.subtitles.refused = data.choice;

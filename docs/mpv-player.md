@@ -37,6 +37,8 @@ mpv draws the subtitles. Silo still decides which track is on, its delay and its
 
 - **The original file, embedded track** (text, ASS or PGS): mpv reads the track from the file itself,
   with the file's own fonts.
+  For ASS, Silo's player would also ask the server for the whole track, which makes the server read the
+  entire video. Zephyr spares it that and answers with an empty script once mpv shows the track.
 - **Subtitle files, downloads, live translations, and tracks of a converted stream**: Silo's player loads
   them, and Zephyr gives them to mpv as a file.
 - **Drawn elsewhere**: PGS while a converted stream plays is drawn by Silo's page, because it arrives

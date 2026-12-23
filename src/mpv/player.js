@@ -25,6 +25,7 @@ const PAGE_CSS = `
   ::-webkit-scrollbar { background: transparent; }
   /* Minimizing has no meaning in a window that only plays the video: leave with Exit. */
   .hud-top-chrome > button:has(> .lucide-chevron-down) { display: none !important; }
+  .zephyr-subtitles-in-file .player-container > [role="status"].top-20 { display: none !important; }
   /* mpv draws the subtitles, unless preload.js says otherwise. */
   html:not(.zephyr-page-subtitles) .JASSUB, html:not(.zephyr-page-subtitles) .player-container > canvas { display: none !important; }
 `;
@@ -410,6 +411,9 @@ function register({ store, getMainWindow, getServer }) {
 
     async onLoaded() {
       const token = this.token;
+      // Chosen before mpv reads ahead, the track is there from the first frame.
+      const track = await this.subtitleTrack(this.startSubtitle).catch(() => null);
+      if (track && token === this.token) this.mpv.set("sid", track.id).catch(() => {});
       const get = (name) => this.mpv.get(name).catch(() => 0);
       const [duration, width, height, fps] = await Promise.all(["duration", "dwidth", "dheight", "container-fps"].map(get));
       if (token !== this.token) return;
@@ -484,6 +488,12 @@ function register({ store, getMainWindow, getServer }) {
 
     // ── Subtitles ───────────────────────────────────────────────────────────
 
+    /** mpv's track for a stream of the video file. */
+    async subtitleTrack(stream) {
+      if (!Number.isInteger(stream)) return null;
+      return (await this.mpv.get("track-list")).find((t) => t.type === "sub" && !t.external && t["ff-index"] === stream);
+    }
+
     /** Shows the newest choice; one that arrives while another loads replaces it. */
     async showSubtitles(data) {
       const { subtitle, token } = this;
@@ -494,10 +504,11 @@ function register({ store, getMainWindow, getServer }) {
         if (data.kind === "none") {
           await this.mpv.set("sid", "no");
         } else if (data.kind === "stream") {
-          const track = (await this.mpv.get("track-list")).find((t) => t.type === "sub" && !t.external && t["ff-index"] === data.stream);
+          const track = await this.subtitleTrack(data.stream);
           if (!track) throw new Error(`the file has no subtitle stream ${data.stream}`);
           if (outdated()) return;
           await this.mpv.set("sid", track.id);
+          this.toPage("subtitles-shown", { stream: data.stream });
         } else {
           this.folder ??= fs.mkdtempSync(path.join(os.tmpdir(), "zephyr-subtitles-"));
           const script = data.kind === "script";
@@ -560,6 +571,7 @@ function register({ store, getMainWindow, getServer }) {
       this.token = data.token;
       this.loaded = false;
       this.queuedSeek = null;
+      this.startSubtitle = data.subtitle;
       this.subtitle.file = null; // mpv drops it with the old address
       await this.mpv.set("sid", "no");
       // The page's own requests carry the server's cookies, so these do too.
