@@ -12,7 +12,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { Mpv, mpvHasOption, mpvUsable } = require("./mpv");
-const { inputEventsFor, overlaySize, mpvVolume, endedEarly } = require("./convert");
+const { inputEventsFor, overlaySize, mpvVolume, endedEarly, srtFrom, subtitleLook } = require("./convert");
 
 const OVERLAY_ID = 1;
 const WATCH_PATH = /^\/watch\/[^/]+$/;
@@ -23,7 +23,22 @@ const OVERLAY_FPS = 30;
 const PAGE_CSS = `
   html, body, #root, .player-container, .player-container > video { background: transparent !important; }
   ::-webkit-scrollbar { background: transparent; }
+  /* mpv draws the subtitles, unless preload.js says otherwise. */
+  html:not(.zephyr-page-subtitles) .JASSUB, html:not(.zephyr-page-subtitles) .player-container > canvas { display: none !important; }
 `;
+
+const ownConfig = () => path.join(app.getPath("userData"), "mpv.conf");
+
+/** Subtitle options set in the user's own mpv.conf, which Silo's settings leave alone. */
+function ownSubtitleOptions() {
+  try {
+    const names = [...fs.readFileSync(ownConfig(), "utf8").matchAll(/^\s*(?:--)?(sub-[\w-]+)/gm)].map((m) => m[1]);
+    const other = { "sub-border-size": "sub-outline-size", "sub-border-color": "sub-outline-color", "sub-shadow-color": "sub-back-color" };
+    return new Set(names.map((name) => other[name] || name));
+  } catch {
+    return new Set();
+  }
+}
 
 function mpvOptions({ title, bounds, maximized, fullscreen, userAgent }) {
   const options = {
@@ -38,7 +53,7 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent }) {
     "input-default-bindings": "no",
     "window-dragging": "no",
     "cursor-autohide": "no",
-    // The page draws subtitles, and the server's plan picks the audio track.
+    // Silo picks the subtitles and the audio track.
     sid: "no",
     "sub-auto": "no",
     "audio-file-auto": "no",
@@ -75,8 +90,7 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent }) {
   if (!process.env.FLATPAK_ID && mpvHasOption("osc")) Object.assign(options, { osc: "no", ytdl: "no" });
   if (process.env.ZEPHYR_MPV_OPTIONS) Object.assign(options, JSON.parse(process.env.ZEPHYR_MPV_OPTIONS));
   // Anyone who wants to tune mpv can: this file is read last.
-  const own = path.join(app.getPath("userData"), "mpv.conf");
-  if (fs.existsSync(own)) options.include = own;
+  if (fs.existsSync(ownConfig())) options.include = ownConfig();
   return options;
 }
 
@@ -102,6 +116,7 @@ function register({ store, getMainWindow, getServer }) {
       this.values = {};
       this.queuedSeek = null;
       this.lastPath = null;
+      this.subtitle = { id: 0, file: null, look: {}, lift: 0, set: {}, own: ownSubtitleOptions() };
     }
 
     async start() {
@@ -445,6 +460,14 @@ function register({ store, getMainWindow, getServer }) {
           return this.setVolume(data);
         case "rate":
           return this.mpv.set("speed", Number(data.rate) || 1);
+        case "subtitles":
+          return this.showSubtitles(data);
+        case "subtitle-delay":
+          return this.mpv.set("sub-delay", Number(data.delay) || 0);
+        case "subtitle-look":
+        case "subtitle-lift":
+          Object.assign(this.subtitle, data);
+          return this.styleSubtitles();
         case "layout":
           return this.placeVideo(data);
         case "fullscreen":
@@ -455,6 +478,67 @@ function register({ store, getMainWindow, getServer }) {
     async setVolume({ volume, muted }) {
       await this.mpv.set("volume", mpvVolume(volume));
       await this.mpv.set("mute", !!muted);
+    }
+
+    // ── Subtitles ───────────────────────────────────────────────────────────
+
+    /** Shows the newest choice; one that arrives while another loads replaces it. */
+    async showSubtitles(data) {
+      const { subtitle, token } = this;
+      subtitle.id = data.id;
+      const outdated = () => this.closed || token !== this.token || subtitle.id !== data.id;
+      const previous = subtitle.file;
+      try {
+        if (data.kind === "none") {
+          await this.mpv.set("sid", "no");
+        } else if (data.kind === "stream") {
+          const track = (await this.mpv.get("track-list")).find((t) => t.type === "sub" && !t.external && t["ff-index"] === data.stream);
+          if (!track) throw new Error(`the file has no subtitle stream ${data.stream}`);
+          if (outdated()) return;
+          await this.mpv.set("sid", track.id);
+        } else {
+          this.folder ??= fs.mkdtempSync(path.join(os.tmpdir(), "zephyr-subtitles-"));
+          const script = data.kind === "script";
+          const file = path.join(this.folder, `${token}-${data.id}.${script ? "ass" : "srt"}`);
+          for (const [i, font] of (data.fonts || []).entries()) {
+            // Named here: the names in the file are not to be trusted as paths.
+            await fs.promises.writeFile(path.join(this.folder, `font-${token}-${i}`), Buffer.from(String(font.data), "base64"));
+          }
+          await fs.promises.writeFile(file, script ? data.text : srtFrom(data.cues));
+          if (outdated()) return;
+          if (data.fonts?.length) await this.mpv.set("sub-fonts-dir", this.folder);
+          subtitle.file = file;
+          await this.mpv.command("sub-add", file, "select");
+        }
+        if (previous && previous !== subtitle.file) await this.removeSubtitleFile(previous);
+        else if (previous && (data.kind === "none" || data.kind === "stream")) {
+          subtitle.file = null;
+          await this.removeSubtitleFile(previous);
+        }
+      } catch (err) {
+        if (outdated()) return;
+        console.warn("[zephyr] mpv couldn't show these subtitles, so Silo's player does:", err.message);
+        this.mpv.set("sid", "no").catch(() => {});
+        if (data.choice) this.toPage("subtitles-failed", { choice: data.choice });
+      }
+    }
+
+    async removeSubtitleFile(file) {
+      const track = (await this.mpv.get("track-list")).find((t) => t["external-filename"] === file);
+      if (track) await this.mpv.command("sub-remove", track.id);
+      await fs.promises.rm(file, { force: true });
+    }
+
+    async styleSubtitles() {
+      const { subtitle } = this;
+      const options = subtitleLook(subtitle.look, subtitle.brightness, subtitle.lift);
+      // Discs place their own subtitles low in the picture.
+      options["sub-pos"] = 100 - Math.round(Math.max(0, subtitle.lift - 0.06) * 100);
+      for (const [name, value] of Object.entries(options)) {
+        if (subtitle.own.has(name) || subtitle.set[name] === value) continue;
+        subtitle.set[name] = value;
+        await this.mpv.set(name, value);
+      }
     }
 
     async placeVideo(box) {
@@ -472,6 +556,8 @@ function register({ store, getMainWindow, getServer }) {
       this.token = data.token;
       this.loaded = false;
       this.queuedSeek = null;
+      this.subtitle.file = null; // mpv drops it with the old address
+      await this.mpv.set("sid", "no");
       // The page's own requests carry the server's cookies, so these do too.
       const cookies = await session.defaultSession.cookies.get({ url: url.href });
       const headers = cookies.length ? [`Cookie: ${cookies.map((c) => `${c.name}=${c.value}`).join("; ")}`] : [];
@@ -539,6 +625,7 @@ function register({ store, getMainWindow, getServer }) {
       }
       this.mpv.close();
       fs.rm(this.frames, { force: true }, () => {});
+      if (this.folder) fs.rm(this.folder, { recursive: true, force: true }, () => {});
       // Silo's last progress report may still be on its way.
       const page = this.window;
       if (page) setTimeout(() => !page.isDestroyed() && page.destroy(), 1500);

@@ -112,22 +112,59 @@ function guardPlaybackCapabilities() {
 
 // ── Playing with mpv ────────────────────────────────────────────────────────
 // Silo opens its player at /watch/<id>. Zephyr notes the address, with what
-// the Play button asked for, goes straight back, and plays it with mpv.
+// the Play button asked for, stays on the page, and plays it with mpv.
 // Watch Parties stay in Silo's own player.
 function playWithMpv() {
   const install = (open, listen) => {
     const pushState = history.pushState;
     let passThrough = false;
+
+    // Silo's player also starts by itself, before the address changes. Its
+    // controller, found among the page's React components, stops it again.
+    const stopSilosPlayer = () => {
+      const root = [...document.querySelectorAll("body > *")].find((e) => Object.keys(e).some((k) => k.startsWith("__reactContainer$")));
+      const container = root && root[Object.keys(root).find((k) => k.startsWith("__reactContainer$"))];
+      const stack = [container?.stateNode?.current];
+      while (stack.length) {
+        const fiber = stack.pop();
+        if (!fiber) continue;
+        const value = fiber.memoizedProps?.value;
+        if (typeof value?.stopPlayback === "function" && typeof value.startPlayback === "function" && "hasDetachedPlayback" in value) {
+          value.stopPlayback();
+          return true;
+        }
+        stack.push(fiber.sibling, fiber.child);
+      }
+      return false;
+    };
+    // Nor may it start a second playback on the server in that moment.
+    // Watch Parties do play in this window.
+    const fetch = window.fetch;
+    window.fetch = function (input, init) {
+      const starts = typeof init?.body === "string" && init.body.includes('"client_playback_context"');
+      if (starts && !passThrough && !/^\/(watch|rooms)\//.test(location.pathname)) {
+        return Promise.reject(new DOMException("Zephyr plays this with mpv.", "AbortError"));
+      }
+      return fetch.call(this, input, init);
+    };
+
     history.pushState = function (state, unused, url) {
       const target = url == null ? null : new URL(url, location.href);
       const isWatch =
         target && target.origin === location.origin && /^\/watch\/[^/]+$/.test(target.pathname) && !target.searchParams.has("room_id");
-      pushState.call(this, state, unused, url);
-      if (!isWatch || passThrough) return;
+      if (!isWatch || passThrough) return pushState.call(this, state, unused, url);
       const session = {};
       for (let i = 0; i < sessionStorage.length; i++) session[sessionStorage.key(i)] = sessionStorage.getItem(sessionStorage.key(i));
       open({ href: target.pathname + target.search, state: JSON.parse(JSON.stringify(state ?? null)), session });
-      setTimeout(() => history.back(), 0);
+      if (!stopSilosPlayer()) {
+        // An unfamiliar Silo: let it leave its player page the usual way.
+        pushState.call(this, state, unused, url);
+        setTimeout(() => history.back(), 0);
+        return;
+      }
+      // For this error, and only this one, Silo's router drops the navigation
+      // and leaves the page as it is.
+      throw new DOMException("Zephyr plays this with mpv.", "DataCloneError");
     };
     const go = (href, state) => {
       pushState.call(history, state, "", href);

@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { overlaySize, mpvVolume, endedEarly, inputEventsFor } = require("../src/mpv/convert");
+const { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook } = require("../src/mpv/convert");
 
 test("the page keeps its size on small windows and is capped on 4K", () => {
   assert.deepEqual(overlaySize({ w: 1440, h: 900, scale: 1 }), { width: 1440, height: 900, zoom: 1 });
@@ -31,4 +31,30 @@ test("mpv keys become page input", () => {
   assert.equal(inputEventsFor("Ctrl+a", "", "d").length, 1);
   assert.deepEqual(inputEventsFor("+", "+", "d")[0].keyCode, "+");
   assert.deepEqual(inputEventsFor("XF86_SOMETHING", "", "d"), []);
+});
+
+test("cues become an SRT file", () => {
+  const cues = [
+    { start: 3661.5, end: 3663, text: "<c.yellow>Second</c>\n\n<i>line</i>" },
+    { start: -0.5, end: 1.25, text: "First" },
+    { start: -4, end: -2, text: "Before the stream begins" },
+  ];
+  assert.equal(
+    srtFrom(cues),
+    "1\n00:00:00,000 --> 00:00:01,250\nFirst\n\n2\n01:01:01,500 --> 01:01:03,000\nSecond\n<i>line</i>\n",
+  );
+});
+
+test("Silo's subtitle appearance becomes mpv options", () => {
+  const plain = subtitleLook(undefined);
+  assert.equal(plain["sub-color"], "#FFFFFFFF");
+  assert.equal(plain["sub-border-style"], "background-box");
+  assert.equal(plain["sub-back-color"], "#BF000000");
+  assert.equal(plain["sub-margin-y"], 50);
+  const yellow = subtitleLook({ fontColor: "#facc15", backgroundStyle: "outline", position: "top" }, 50, 0.2);
+  assert.equal(yellow["sub-color"], "#FF7D660B");
+  assert.equal(yellow["sub-outline-size"], 2);
+  assert.equal(yellow["sub-align-y"], "top");
+  assert.equal(yellow["sub-margin-y"], 50); // the control bar is at the other end
+  assert.equal(subtitleLook({}, 100, 0.2)["sub-margin-y"], 168);
 });

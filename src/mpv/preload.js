@@ -114,8 +114,166 @@ function installMpvElement(bridge) {
         .then(notePlan)
         .catch(() => {});
     }
+    if (response.ok) keepSubtitleFile(new URL(input instanceof Request ? input.url : input, location.href), response);
     return response;
   };
+
+  // ── Subtitles ─────────────────────────────────────────────────────────────
+  // mpv draws them. Silo's player still picks the track and loads what isn't in
+  // the file mpv plays; its own drawing is turned off meanwhile. It has no
+  // interface for this, so the choice is read from its React components. When
+  // that finds nothing, for example after a Silo update, the page draws them.
+
+  /** Subtitle scripts and their fonts, as Silo's player downloaded them, by path. */
+  const scripts = new Map();
+  const fonts = new Map();
+  function keepSubtitleFile(url, response) {
+    const [, kind] = /\/subtitles\/[^/]+?(\.ass|\.ssa|\/fonts)$/i.exec(url.pathname) || [];
+    if (!kind) return;
+    const copy = response.clone();
+    if (kind === "/fonts") {
+      const script = url.pathname.replace(/\/fonts$/, "");
+      copy.json().then(({ items }) => fonts.set(script, items)).catch(() => {});
+    } else {
+      copy.text().then((text) => scripts.set(url.pathname, text)).catch(() => {});
+    }
+  }
+
+  let pageDraws = false;
+  function setPageDraws(on) {
+    pageDraws = on;
+    document.documentElement.classList.toggle("zephyr-page-subtitles", on);
+  }
+
+  /** What Silo's player shows now: its controls' properties, the plan and the subtitle settings. */
+  function readPlayer(element) {
+    const key = Object.keys(element).find((k) => k.startsWith("__reactFiber$"));
+    let fiber = key && element[key];
+    if (!fiber) return null;
+    while (fiber.return) fiber = fiber.return;
+    let controls = null;
+    let plan = null;
+    let queries = null;
+    const stack = [fiber.stateNode?.current];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node) continue;
+      const props = node.memoizedProps;
+      if (props && typeof props === "object") {
+        if ("activeSubtitleIndex" in props && "subtitleDelayMs" in props && Array.isArray(props.subtitleTracks)) controls ??= props;
+        if (props.plan?.subtitle?.inventory) plan ??= props.plan;
+        if (typeof props.client?.getQueryCache === "function") queries ??= props.client;
+      }
+      stack.push(node.sibling, node.child);
+    }
+    if (!controls || !plan) return null;
+    const setting = (name) => {
+      const query = queries?.getQueryCache().getAll().find((q) => q.queryKey?.includes(name));
+      const value = query?.state.data?.[name]?.value;
+      try {
+        return typeof value === "string" ? JSON.parse(value) : value;
+      } catch {
+        return undefined;
+      }
+    };
+    return { controls, plan, look: setting("playback.subtitle_appearance"), brightness: setting("playback.subtitle_brightness") };
+  }
+
+  /** Follows Silo's subtitle choice for one <video> address and hands it to mpv. */
+  class Subtitles {
+    constructor(player) {
+      this.player = player;
+      this.sent = {};
+      this.checkedAt = 0;
+      this.since = 0;
+      this.id = 0;
+      this.key = null;
+      this.refused = null; // a choice mpv couldn't show
+    }
+
+    /** Sends a message when its content differs from the last one of its type. */
+    tell(type, data) {
+      const value = JSON.stringify(data);
+      if (this.sent[type] === value) return;
+      this.sent[type] = value;
+      this.player.send(type, data);
+    }
+
+    show(key, message) {
+      if (key === this.key) return;
+      this.key = key;
+      this.player.send("subtitles", { ...message, id: ++this.id });
+    }
+
+    update(now) {
+      if (now - this.checkedAt < 150 || this.player.ready < 2) return;
+      this.checkedAt = now;
+      this.since ||= now;
+      const state = readPlayer(this.player.element);
+      if (!state) {
+        // The controls appear a moment after the picture.
+        if (this.key === null && now - this.since > 3000) setPageDraws(true);
+        return;
+      }
+      const { controls, plan, look, brightness } = state;
+      this.tell("subtitle-look", { look, brightness: brightness?.[controls.activeDynamicRange] ?? 100 });
+      const bar = controls.visible && this.player.element.parentElement?.querySelector("[data-player-seek-slider]")?.getBoundingClientRect();
+      this.tell("subtitle-lift", { lift: bar && bar.top > innerHeight / 2 ? Math.round((1 - bar.top / innerHeight) * 1000) / 1000 : 0 });
+
+      const track = controls.subtitleTracks.find((t) => t.index === controls.activeSubtitleIndex);
+      if (!track || plan.subtitle.mode === "burn_in") {
+        setPageDraws(false);
+        return this.show("none", { kind: "none" });
+      }
+      const delay = (controls.subtitleDelayMs || 0) / 1000;
+      const origin = plan.timeline?.timeline_offset_seconds || 0;
+      const entry = plan.subtitle.inventory.find((item) => item.combined_index === track.index);
+      const choice = `${plan.plan_id} ${track.index}`;
+      if (this.refused === choice) return this.leaveToPage();
+
+      if (plan.delivery === "original_http" && track.source === "embedded" && Number.isInteger(entry?.stream_index)) {
+        setPageDraws(false);
+        this.tell("subtitle-delay", { delay });
+        return this.show(`${choice} stream`, { kind: "stream", stream: entry.stream_index, choice });
+      }
+      if (/^(ass|ssa)$/i.test(track.codec || "")) {
+        setPageDraws(false);
+        const path = new URL(track.url, location.href).pathname;
+        const text = scripts.get(path);
+        if (text === undefined) return this.show("none", { kind: "none" }); // still loading
+        const own = fonts.get(path.replace(/\.\w+$/, "")) || [];
+        this.tell("subtitle-delay", { delay: delay - origin });
+        const same = this.script === text && this.fontCount === own.length;
+        if (!same) this.scriptRevision = (this.scriptRevision || 0) + 1;
+        this.script = text;
+        this.fontCount = own.length;
+        return this.show(`${choice} script ${this.scriptRevision}`, { kind: "script", text, fonts: own, choice });
+      }
+      // Bitmaps of a converted stream come in pieces that only the page can join.
+      if (/pgs|dvd|dvb|vobsub/i.test(track.codec || "")) return this.leaveToPage();
+
+      setPageDraws(false);
+      const text = this.player.tracks.findLast((t) => t.mode !== "disabled");
+      if (!text?.all.length) return this.show("none", { kind: "none" });
+      // Cues arrive in bursts, and Silo moves them itself for a delay.
+      const version = `${choice} cues ${text.number} ${text.version} ${delay} ${origin}`;
+      if (version !== this.version) {
+        this.version = version;
+        this.versionSince ??= now;
+        this.versionAt = now;
+      }
+      if (version === this.key || (now - this.versionAt < 140 && now - this.versionSince < 1500)) return;
+      this.versionSince = null;
+      this.tell("subtitle-delay", { delay: 0 });
+      const cues = text.all.map((c) => ({ start: c.startTime, end: c.endTime, text: c.text }));
+      this.show(version, { kind: "cues", cues, choice });
+    }
+
+    leaveToPage() {
+      setPageDraws(true);
+      this.show("none", { kind: "none" });
+    }
+  }
 
   // ── The <video> element ───────────────────────────────────────────────────
 
@@ -135,9 +293,12 @@ function installMpvElement(bridge) {
   }
 
   /** A TextTrack whose cues follow mpv's clock; the element's own never advance. */
+  let trackNumber = 0;
   class Track extends EventTarget {
     constructor(kind, label, language) {
       super();
+      this.number = ++trackNumber;
+      this.version = 0;
       Object.assign(this, { kind, label, language, mode: "disabled", all: [], active: [] });
     }
     get cues() {
@@ -148,13 +309,16 @@ function installMpvElement(bridge) {
     }
     addCue(cue) {
       this.all.push(cue);
+      this.version++;
     }
     removeCue(cue) {
       const i = this.all.indexOf(cue);
-      if (i >= 0) this.all.splice(i, 1);
+      if (i < 0) return;
+      this.all.splice(i, 1);
+      this.version++;
     }
     update(time) {
-      const next = this.mode === "disabled" ? [] : this.all.filter((c) => c.startTime <= time && time < c.endTime);
+      const next = this.mode === "disabled" || !pageDraws ? [] : this.all.filter((c) => c.startTime <= time && time < c.endTime);
       if (next.length === this.active.length && next.every((c, i) => c === this.active[i])) return;
       this.active = next;
       this.dispatchEvent(new Event("cuechange"));
@@ -208,6 +372,7 @@ function installMpvElement(bridge) {
       this.lastFrameAt = 0;
       this.lastTimeupdate = 0;
       this.tracks = [];
+      this.subtitles = new Subtitles(this);
       const audio = plannedAudio;
       // Silo often sets the start position right after the address.
       queueMicrotask(() => {
@@ -420,14 +585,16 @@ function installMpvElement(bridge) {
       this.frame = requestAnimationFrame(this.tick);
       const time = this.currentTime;
       const playing = this.moving && !this.isPaused && !this.isSeeking && !this.stalled && this.ready >= 3;
+      this.subtitles.update(now);
       for (const track of this.tracks) track.update(time);
       if (playing && now - this.lastTimeupdate >= 250) {
         this.lastTimeupdate = now;
         this.fire("timeupdate");
       }
       // Subtitle renderers draw on these: once per video frame, and once
-      // after a seek while paused.
-      const due = playing && now - this.lastFrameAt >= 1000 / this.fps - 4;
+      // after a seek while paused. With mpv drawing, they have little to do.
+      const interval = pageDraws ? 1000 / this.fps - 4 : 1000;
+      const due = playing && now - this.lastFrameAt >= interval;
       if (!due && !(this.newFrame && !this.isSeeking)) return;
       this.newFrame = false;
       this.lastFrameAt = now;
@@ -533,6 +700,9 @@ function installMpvElement(bridge) {
             this.fire("pause");
           }
           this.fire("ended");
+          break;
+        case "subtitles-failed":
+          this.subtitles.refused = data.choice;
           break;
         case "failed":
           this.settle();

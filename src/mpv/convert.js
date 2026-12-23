@@ -55,4 +55,65 @@ function inputEventsFor(key, text, state) {
   return events;
 }
 
-module.exports = { overlaySize, mpvVolume, endedEarly, inputEventsFor };
+const clock = (seconds) => {
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  const two = (n) => String(Math.floor(n)).padStart(2, "0");
+  return `${two(ms / 3600000)}:${two((ms / 60000) % 60)}:${two((ms / 1000) % 60)},${String(ms % 1000).padStart(3, "0")}`;
+};
+
+/** An SRT file with the cues Silo's player loaded. */
+function srtFrom(cues) {
+  return cues
+    .filter((c) => c.end > c.start && c.end > 0)
+    .sort((a, b) => a.start - b.start)
+    .map((c, i) => {
+      const text = String(c.text)
+        .replace(/<(?!\/?[biu]>)[^>]*>/gi, "") // WebVTT's own tags
+        .replace(/\r/g, "")
+        .replace(/\n{2,}/g, "\n")
+        .trim();
+      return `${i + 1}\n${clock(c.start)} --> ${clock(c.end)}\n${text}\n`;
+    })
+    .join("\n");
+}
+
+const FONT_SIZES = { small: 20, medium: 26, large: 32, xlarge: 40, xxlarge: 48 };
+
+/** "#rrggbb" with an opacity from 0 to 1 and a brightness from 0 to 1, as mpv's "#AARRGGBB". */
+function mpvColor(hex, opacity, brightness = 1) {
+  const parts = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex) || [0, "ff", "ff", "ff"];
+  const byte = (n) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
+  return `#${byte(opacity * 255)}${parts.slice(1).map((p) => byte(parseInt(p, 16) * brightness)).join("")}`.toUpperCase();
+}
+
+/**
+ * mpv options for Silo's subtitle appearance. Both measure text against a
+ * window 720 lines high, but libass counts a font's whole line, not its em.
+ * `lift` is the share of the window that the control bar covers.
+ */
+function subtitleLook(look, brightness = 100, lift = 0) {
+  const s = {
+    fontSize: "large", fontFamily: "sans-serif", fontColor: "#ffffff", textOpacity: 100, backgroundColor: "#000000",
+    backgroundStyle: "box", backgroundOpacity: 75, textOutline: false, textOutlineColor: "#000000", position: "bottom",
+    ...look,
+  };
+  const light = Math.min(100, Math.max(10, Number(brightness) || 100)) / 100;
+  const box = s.backgroundStyle === "box";
+  const shadow = s.backgroundStyle === "shadow";
+  const margin = Math.round(720 * (s.position === "lower-third" ? 0.12 : 0.07));
+  const bar = s.position === "top" || !lift ? 0 : Math.round(720 * lift) + 24;
+  return {
+    "sub-font": s.fontFamily,
+    "sub-font-size": Math.round((FONT_SIZES[s.fontSize] || FONT_SIZES.large) * 1.17),
+    "sub-color": mpvColor(s.fontColor, s.textOpacity / 100, light),
+    "sub-border-style": box ? "background-box" : "outline-and-shadow",
+    "sub-back-color": box ? mpvColor(s.backgroundColor, s.backgroundOpacity / 100, light) : mpvColor("#000000", 0.9),
+    "sub-shadow-offset": box ? 5 : shadow ? 2 : 0,
+    "sub-outline-size": s.backgroundStyle === "outline" ? 2 : s.textOutline ? 1.5 : 0,
+    "sub-outline-color": mpvColor(s.textOutlineColor, 1, light),
+    "sub-align-y": s.position === "top" ? "top" : "bottom",
+    "sub-margin-y": Math.max(margin, bar),
+  };
+}
+
+module.exports = { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook };
