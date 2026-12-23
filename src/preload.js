@@ -37,6 +37,7 @@ if (location.protocol === "file:") {
   if (ipcRenderer.sendSync("silo:compatiblePlayback")) guardPlaybackCapabilities();
   addOpenFileSource();
   addVersionToAdmin();
+  makeBackGoBack();
   if (window.top === window && ipcRenderer.sendSync("mpv:enabled")) playWithMpv();
 }
 
@@ -192,7 +193,16 @@ function playWithMpv() {
         passThrough = true;
         go(href, state);
       } else if (href !== location.pathname + location.search) {
-        go(href, null);
+        // The player moved on, to the next episode for one. That page takes
+        // this one's place, as when picking an episode, so Back still leaves.
+        const isItem = (path) => path.startsWith("/item/");
+        if (isItem(href) && isItem(location.pathname)) {
+          const state = { usr: null, key: Math.random().toString(36).slice(2, 10), idx: history.state?.idx };
+          history.replaceState(state, "", href);
+          dispatchEvent(new PopStateEvent("popstate", { state }));
+        } else {
+          go(href, null);
+        }
       }
     });
   };
@@ -313,6 +323,42 @@ function addVersionToAdmin() {
       box.lastElementChild.removeAttribute("title");
       build.after(box);
     }
+  }
+
+  const start = () => {
+    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+    scan();
+  };
+  if (document.body) start();
+  else window.addEventListener("DOMContentLoaded", start, { once: true });
+}
+
+// ── Back on an episode's page ───────────────────────────────────────────────
+// Silo's "Back to <series>" leads to the season's page, which looks the same
+// as the episode's. In Zephyr it goes back to the page before this one.
+function makeBackGoBack() {
+  // The only link of this shape is the episode page's.
+  const BACK = 'a.glass.absolute.start-4.top-4[href^="/item/"]';
+  const LABEL = "← Back";
+
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (!event.target.closest?.(BACK)) return;
+      // Opened directly, there is nothing to go back to: follow Silo's link.
+      if (!window.navigation?.canGoBack) return;
+      event.preventDefault();
+      event.stopPropagation();
+      history.back();
+    },
+    true,
+  );
+
+  function scan() {
+    if (!location.pathname.startsWith("/item/")) return;
+    const link = document.querySelector(BACK);
+    if (link && link.textContent !== LABEL) link.textContent = LABEL;
   }
 
   const start = () => {

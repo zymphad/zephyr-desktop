@@ -533,6 +533,7 @@ function register({ store, getMainWindow, getServer }) {
 
     async styleSubtitles() {
       const { subtitle } = this;
+      const turn = (subtitle.styleTurn = (subtitle.styleTurn || 0) + 1);
       const options = subtitleLook(subtitle.look, subtitle.brightness, subtitle.lift);
       // Discs place their own subtitles low in the picture.
       options["sub-pos"] = 100 - Math.round(Math.max(0, subtitle.lift - 0.06) * 100);
@@ -540,6 +541,7 @@ function register({ store, getMainWindow, getServer }) {
         if (subtitle.own.has(name) || subtitle.set[name] === value) continue;
         subtitle.set[name] = value;
         await this.mpv.set(name, value);
+        if (turn !== subtitle.styleTurn) return; // a newer look is being applied
       }
     }
 
