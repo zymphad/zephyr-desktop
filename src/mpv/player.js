@@ -1,0 +1,589 @@
+// Plays Silo's videos with mpv.
+//
+// mpv shows the picture in a window of its own, which is what lets it use HDR
+// and the graphics card directly on Wayland. Silo's web player runs in a hidden
+// page (see preload.js), and what that page draws, which is everything except
+// the picture, is laid over the video with mpv's `overlay-add`. Mouse and
+// keyboard input on mpv's window goes back to the page. See docs/mpv-player.md.
+"use strict";
+
+const { app, BrowserWindow, ipcMain, powerSaveBlocker, session } = require("electron");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { Mpv, mpvHasOption, mpvUsable } = require("./mpv");
+const { inputEventsFor, overlaySize, mpvVolume, endedEarly } = require("./convert");
+
+const OVERLAY_ID = 1;
+const WATCH_PATH = /^\/watch\/[^/]+$/;
+/** Redraws per second for the controls and subtitles. */
+const OVERLAY_FPS = 30;
+
+// Everything between the video and the window has to be see-through.
+const PAGE_CSS = `
+  html, body, #root, .player-container, .player-container > video { background: transparent !important; }
+  ::-webkit-scrollbar { background: transparent; }
+`;
+
+function mpvOptions({ title, bounds, maximized, fullscreen, userAgent }) {
+  const options = {
+    idle: "yes",
+    "force-window": "yes",
+    "keep-open": "yes",
+    terminal: "yes",
+    "input-terminal": "no",
+    "msg-level": "all=warn",
+    // Silo's page has the controls; mpv only forwards input.
+    "osd-level": "0",
+    "input-default-bindings": "no",
+    "window-dragging": "no",
+    "cursor-autohide": "no",
+    // The page draws subtitles, and the server's plan picks the audio track.
+    sid: "no",
+    "sub-auto": "no",
+    "audio-file-auto": "no",
+    alang: "",
+    vo: "gpu-next,gpu",
+    "gpu-context": "waylandvk,x11vk,wayland,x11egl",
+    // Hardware decoding where it is known to work, otherwise the processor.
+    hwdec: "auto-safe",
+    // Hand HDR to screens that have it on, tone-map for the others.
+    "target-colorspace-hint": "auto",
+    deband: "yes",
+    cache: "yes",
+    "demuxer-max-bytes": "512MiB",
+    "demuxer-max-back-bytes": "128MiB",
+    "demuxer-readahead-secs": "180",
+    // A converted stream grows while it plays: begin at its start, not its end.
+    "demuxer-lavf-o": "live_start_index=0",
+    "stream-lavf-o": "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5",
+    "tls-verify": "yes",
+    "user-agent": userAgent,
+    "audio-client-name": "Zephyr",
+    "wayland-app-id": "io.github.zymphad.Zephyr",
+    "x11-name": "zephyr",
+    title,
+    geometry: `${bounds.width}x${bounds.height}`,
+    "auto-window-resize": "no",
+    "keepaspect-window": "no",
+    "window-maximized": maximized ? "yes" : "no",
+    fullscreen: fullscreen ? "yes" : "no",
+  };
+  const ca = ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"].find((f) => fs.existsSync(f));
+  if (ca) options["tls-ca-file"] = ca;
+  // Built without Lua, as in the Flatpak, mpv has neither of these.
+  if (!process.env.FLATPAK_ID && mpvHasOption("osc")) Object.assign(options, { osc: "no", ytdl: "no" });
+  if (process.env.ZEPHYR_MPV_OPTIONS) Object.assign(options, JSON.parse(process.env.ZEPHYR_MPV_OPTIONS));
+  // Anyone who wants to tune mpv can: this file is read last.
+  const own = path.join(app.getPath("userData"), "mpv.conf");
+  if (fs.existsSync(own)) options.include = own;
+  return options;
+}
+
+function register({ store, getMainWindow, getServer }) {
+  /** @type {Playback | null} */
+  let playback = null;
+
+  const enabled = () => store.get("mpvPlayer") !== false && mpvUsable();
+
+  class Playback {
+    constructor(request) {
+      this.request = request;
+      this.token = 0;
+      this.closed = false;
+      this.loaded = false;
+      this.wakeLock = null;
+      this.frame = null;
+      this.drawing = false;
+      this.osd = { w: 0, h: 0, scale: 1 };
+      this.page = { width: 0, height: 0, zoom: 1 };
+      this.clicks = { time: 0, x: 0, y: 0, count: 0 };
+      this.buttons = new Set();
+      this.values = {};
+      this.queuedSeek = null;
+      this.lastPath = null;
+    }
+
+    async start() {
+      const main = getMainWindow();
+      const bounds = main.getContentBounds();
+      const wasFullscreen = main.isFullScreen();
+      this.frames = path.join(fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(), `zephyr-overlay-${process.pid}-${Date.now()}`);
+      this.mpv = new Mpv(
+        mpvOptions({
+          title: "Zephyr",
+          bounds,
+          maximized: main.isMaximized() && !wasFullscreen,
+          fullscreen: wasFullscreen,
+          userAgent: main.webContents.getUserAgent(),
+        }),
+      );
+      this.mpv.on("exit", (err) => this.onMpvExit(err));
+      this.mpv.on("property", (name, value) => this.onProperty(name, value));
+      this.mpv.on("event", (event) => this.onEvent(event));
+      await this.mpv.ready;
+      if (this.closed) return;
+
+      this.openPage(bounds);
+      const client = this.mpv.clientName;
+      for (const key of ["MBTN_LEFT", "MBTN_RIGHT", "MBTN_MID", "MBTN_BACK", "WHEEL_UP", "WHEEL_DOWN", "CLOSE_WIN", "ANY_UNICODE", "UNMAPPED"]) {
+        await this.mpv.command("keybind", key, `script-binding ${client}/zephyr`);
+      }
+      await this.mpv.observe(
+        "osd-dimensions", "display-hidpi-scale", "mouse-pos", "fullscreen", "time-pos", "duration", "paused-for-cache",
+        "eof-reached", "dwidth", "dheight", "demuxer-cache-time", "demuxer-cache-idle", "vo-configured",
+      );
+      // Without a usable graphics driver mpv plays sound only.
+      for (let i = 0; !this.values["vo-configured"] && !this.closed; i++) {
+        if (i === 100) throw new Error("mpv couldn't open its window");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      // Zephyr's own window steps aside once mpv's is up.
+      if (!this.closed) main.hide();
+    }
+
+    openPage({ width, height }) {
+      this.window = new BrowserWindow({
+        show: false,
+        width,
+        height,
+        frame: false,
+        transparent: true,
+        webPreferences: {
+          offscreen: true,
+          preload: path.join(__dirname, "preload.js"),
+          contextIsolation: true,
+          sandbox: true,
+          nodeIntegration: false,
+          spellcheck: false,
+          backgroundThrottling: false,
+          autoplayPolicy: "no-user-gesture-required",
+        },
+      });
+      const wc = this.window.webContents;
+      this.wc = wc;
+      wc.setFrameRate(OVERLAY_FPS);
+      wc.on("paint", (_event, _dirty, image) => this.draw(image));
+      wc.on("dom-ready", () => wc.insertCSS(PAGE_CSS).catch(() => {}));
+      wc.on("cursor-changed", (_event, type) => {
+        this.mpv.set("cursor-autohide", type === "none" ? "always" : "no").catch(() => {});
+      });
+      wc.on("page-title-updated", (_event, title) => {
+        this.mpv.set("title", title && title !== "Silo" ? `${title} — Zephyr` : "Zephyr").catch(() => {});
+      });
+      wc.setWindowOpenHandler(() => ({ action: "deny" }));
+      wc.on("will-navigate", (event, url) => {
+        if (!this.isServerPage(url)) event.preventDefault();
+      });
+      const onNavigate = (url) => {
+        const { pathname, search } = new URL(url);
+        if (WATCH_PATH.test(pathname)) this.lastPath = pathname;
+        else if (this.lastPath) this.close(this.leaving ? null : `${pathname}${search}`); // Silo left the player
+      };
+      wc.on("did-navigate-in-page", (_event, url, isMainFrame) => isMainFrame && onNavigate(url));
+      wc.on("did-navigate", (_event, url) => onNavigate(url));
+      wc.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+        if (isMainFrame && code !== -3) this.close();
+      });
+      wc.on("render-process-gone", () => this.close());
+      this.layoutPage();
+      wc.loadURL(new URL(this.request.href, getServer().url).href);
+    }
+
+    isServerPage(url) {
+      try {
+        return new URL(url).origin === new URL(getServer().url).origin;
+      } catch {
+        return false;
+      }
+    }
+
+    // ── The page over the video ─────────────────────────────────────────────
+
+    layoutPage() {
+      if (!this.window || this.closed || !this.osd.w || !this.osd.h) return;
+      const size = overlaySize(this.osd);
+      if (size.width === this.page.width && size.height === this.page.height && size.zoom === this.page.zoom) return;
+      this.page = size;
+      this.window.setContentSize(size.width, size.height);
+      this.wc.setZoomFactor(size.zoom);
+      this.wc.invalidate();
+    }
+
+    /** Shows the newest page image; ones that arrive while mpv takes the last are skipped. */
+    async draw(image) {
+      this.frame = image;
+      if (this.drawing) return;
+      this.drawing = true;
+      try {
+        while (this.frame && !this.closed) {
+          const next = this.frame;
+          this.frame = null;
+          const { width, height } = next.getSize();
+          if (!width || !height || !this.osd.w) continue;
+          await fs.promises.writeFile(this.frames, next.toBitmap(), { mode: 0o600 });
+          await this.mpv.command({
+            name: "overlay-add", id: OVERLAY_ID, x: 0, y: 0, file: this.frames, offset: 0, fmt: "bgra",
+            w: width, h: height, stride: width * 4, dw: this.osd.w, dh: this.osd.h,
+          });
+        }
+      } catch (err) {
+        if (!this.closed) console.warn("[zephyr] couldn't draw the player controls:", err.message);
+      } finally {
+        this.drawing = false;
+      }
+    }
+
+    // ── Input on mpv's window ───────────────────────────────────────────────
+
+    pagePoint() {
+      const pos = this.values["mouse-pos"] || { x: 0, y: 0 };
+      return {
+        x: Math.round((pos.x / (this.osd.w || 1)) * this.page.width),
+        y: Math.round((pos.y / (this.osd.h || 1)) * this.page.height),
+      };
+    }
+
+    onMouseMove(pos) {
+      if (!this.wc || !this.osd.w) return;
+      if (!pos.hover) return void this.wc.sendInputEvent({ type: "mouseLeave", ...this.pagePoint() });
+      const modifiers = this.buttons.has("left") ? ["leftButtonDown"] : [];
+      this.wc.sendInputEvent({ type: "mouseMove", ...this.pagePoint(), modifiers });
+    }
+
+    onButton(button, state) {
+      const point = this.pagePoint();
+      const press = () => {
+        const now = Date.now();
+        const c = this.clicks;
+        const again = now - c.time < 400 && Math.abs(point.x - c.x) < 6 && Math.abs(point.y - c.y) < 6;
+        this.clicks = { time: now, ...point, count: again ? c.count + 1 : 1 };
+        this.buttons.add(button);
+        this.wc.sendInputEvent({ type: "mouseDown", button, clickCount: this.clicks.count, ...point, modifiers: [`${button}ButtonDown`] });
+      };
+      const release = () => {
+        this.buttons.delete(button);
+        this.wc.sendInputEvent({ type: "mouseUp", button, clickCount: this.clicks.count, ...point });
+      };
+      if (state === "d") press();
+      else if (state === "u") release();
+      else if (state === "p") {
+        press();
+        release();
+      }
+    }
+
+    onKey([, , flags, key, text]) {
+      const state = flags[0];
+      if (!this.wc || this.closed) return;
+      if (key === "CLOSE_WIN") return void (state !== "u" && this.leave());
+      if (key === "MBTN_LEFT") return this.onButton("left", state);
+      if (key === "MBTN_RIGHT") return this.onButton("right", state);
+      if (key === "MBTN_MID" || key.startsWith("MBTN_") && key !== "MBTN_BACK") return;
+      if (key === "WHEEL_UP" || key === "WHEEL_DOWN") {
+        if (state === "u") return;
+        this.wc.sendInputEvent({ type: "mouseWheel", ...this.pagePoint(), deltaX: 0, deltaY: key === "WHEEL_UP" ? 100 : -100, canScroll: true });
+        return;
+      }
+      const media = { PLAYPAUSE: "playpause", PLAY: "play", PAUSE: "pause", STOP: "stop", NEXT: "nexttrack", PREV: "previoustrack" }[key];
+      if (media) {
+        if (state === "u") return;
+        if (media === "stop") return this.leave();
+        return this.toPage("media-key", { key: media });
+      }
+      if (/^Ctrl\+q$/i.test(key)) return void (state !== "u" && app.quit());
+      if (key === "F11") return void (state !== "u" && this.mpv.command("cycle", "fullscreen").catch(() => {}));
+      const back = key === "MBTN_BACK" || key === "GO_BACK";
+      for (const event of inputEventsFor(back ? "ESC" : key, text, state)) this.wc.sendInputEvent(event);
+    }
+
+    // ── mpv to the page ─────────────────────────────────────────────────────
+
+    toPage(type, data = {}) {
+      if (this.wc && !this.wc.isDestroyed()) this.wc.send("mpv:player", type, { ...data, token: this.token });
+    }
+
+    onProperty(name, value) {
+      const before = this.values[name];
+      this.values[name] = value;
+      switch (name) {
+        case "osd-dimensions":
+          if (value?.w && value?.h && (value.w !== this.osd.w || value.h !== this.osd.h)) {
+            this.osd = { ...this.osd, w: value.w, h: value.h };
+            this.layoutPage();
+          }
+          break;
+        case "display-hidpi-scale":
+          if (value > 0) {
+            this.osd = { ...this.osd, scale: value };
+            this.layoutPage();
+          }
+          break;
+        case "mouse-pos":
+          if (value) this.onMouseMove(value);
+          break;
+        case "fullscreen":
+          if (before !== undefined || value) this.toPage("fullscreen", { on: !!value });
+          break;
+        case "time-pos": {
+          // The page keeps its own clock between reports.
+          const now = Date.now();
+          if (!this.loaded || typeof value !== "number" || now - (this.lastTime || 0) < 200) break;
+          this.lastTime = now;
+          this.toPage("time", { time: value });
+          break;
+        }
+        case "duration":
+          if (this.loaded && value > 0) this.toPage("duration", { duration: value });
+          break;
+        case "paused-for-cache":
+          if (this.loaded) this.toPage("stalled", { stalled: !!value });
+          break;
+        case "dwidth":
+        case "dheight":
+          if (this.loaded && this.values.dwidth && this.values.dheight) {
+            this.toPage("video", { width: this.values.dwidth, height: this.values.dheight });
+          }
+          break;
+        case "demuxer-cache-time":
+        case "demuxer-cache-idle": {
+          const now = Date.now();
+          if (!this.loaded || (now - (this.lastCache || 0) < 500 && name === "demuxer-cache-time")) break;
+          this.lastCache = now;
+          this.toPage("cache", { end: this.values["demuxer-cache-time"] || 0, idle: !!this.values["demuxer-cache-idle"] });
+          break;
+        }
+        case "eof-reached":
+          if (value && this.loaded) this.onEnded();
+          break;
+      }
+    }
+
+    onEnded() {
+      const position = this.values["time-pos"] || 0;
+      const duration = this.values.duration || 0;
+      // mpv reports a connection that broke for good as the end of the file.
+      // Silo must not mark such a title as watched or go to the next episode.
+      if (endedEarly(position, duration)) this.fail(2, "The connection to the server was lost.");
+      else this.toPage("ended");
+    }
+
+    fail(code, message) {
+      this.loaded = false;
+      this.keepAwake(false);
+      this.toPage("failed", { code, message });
+    }
+
+    async onEvent(event) {
+      try {
+        if (event.event === "client-message" && event.args?.[0] === "key-binding") {
+          this.onKey(event.args);
+        } else if (event.event === "file-loaded") {
+          await this.onLoaded();
+        } else if (event.event === "playback-restart") {
+          await this.onShowing();
+        } else if (event.event === "end-file" && event.reason === "error" && event.playlist_entry_id === this.entry) {
+          console.warn("[zephyr] mpv couldn't play:", event.file_error, this.mpv.recentLog.slice(-6).join(" | "));
+          this.fail(this.loaded ? 2 : 4, `mpv: ${event.file_error || "unknown error"}`);
+        }
+      } catch (err) {
+        if (!this.closed) console.warn("[zephyr] player event failed:", err.message);
+      }
+    }
+
+    async onLoaded() {
+      const token = this.token;
+      const get = (name) => this.mpv.get(name).catch(() => 0);
+      const [duration, width, height, fps] = await Promise.all(["duration", "dwidth", "dheight", "container-fps"].map(get));
+      if (token !== this.token) return;
+      this.loaded = true;
+      this.toPage("loaded", { duration, width: width || 0, height: height || 0, fps });
+      if (this.queuedSeek !== null) this.seek(this.queuedSeek);
+    }
+
+    async onShowing() {
+      const token = this.token;
+      const get = (name) => this.mpv.get(name).catch(() => 0);
+      const [time, seeking] = await Promise.all([get("time-pos"), get("seeking")]);
+      if (token !== this.token || !this.loaded) return;
+      // A restart that belongs to the load, or to a seek already replaced by
+      // another, does not finish the page's latest seek.
+      this.toPage("showing", { time: time || 0, settled: !seeking && !this.seeksInFlight });
+    }
+
+    async seek(time) {
+      if (!this.loaded) {
+        this.queuedSeek = time;
+        return;
+      }
+      this.queuedSeek = null;
+      this.seeksInFlight = (this.seeksInFlight || 0) + 1;
+      try {
+        await this.mpv.command("seek", time, "absolute+exact");
+      } finally {
+        this.seeksInFlight--;
+      }
+    }
+
+    // ── The page to mpv ─────────────────────────────────────────────────────
+
+    async onPage(type, data) {
+      if (type !== "load" && type !== "fullscreen" && data.token !== this.token) return;
+      switch (type) {
+        case "load":
+          return this.load(data);
+        case "stop":
+          this.loaded = false;
+          this.keepAwake(false);
+          return this.mpv.command("stop");
+        case "seek":
+          return this.seek(Number(data.time) || 0);
+        case "pause":
+          this.keepAwake(!data.paused);
+          return this.mpv.set("pause", !!data.paused);
+        case "volume":
+          return this.setVolume(data);
+        case "rate":
+          return this.mpv.set("speed", Number(data.rate) || 1);
+        case "layout":
+          return this.placeVideo(data);
+        case "fullscreen":
+          return this.mpv.set("fullscreen", !!data.on);
+      }
+    }
+
+    async setVolume({ volume, muted }) {
+      await this.mpv.set("volume", mpvVolume(volume));
+      await this.mpv.set("mute", !!muted);
+    }
+
+    async placeVideo(box) {
+      const margin = (v) => Math.min(0.95, Math.max(0, Number(v) || 0));
+      for (const side of ["left", "right", "top", "bottom"]) {
+        const value = margin(box[side]);
+        await this.mpv.set(`video-margin-ratio-${side}`, value < 0.002 ? 0 : value);
+      }
+      await this.mpv.set("panscan", box.cover ? 1 : 0);
+    }
+
+    async load(data) {
+      const url = new URL(data.url);
+      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Only http and https streams are supported.");
+      this.token = data.token;
+      this.loaded = false;
+      this.queuedSeek = null;
+      // The page's own requests carry the server's cookies, so these do too.
+      const cookies = await session.defaultSession.cookies.get({ url: url.href });
+      const headers = cookies.length ? [`Cookie: ${cookies.map((c) => `${c.name}=${c.value}`).join("; ")}`] : [];
+      // "nas.local" names resolve in Chromium but not for mpv in the Flatpak.
+      if (url.protocol === "http:" && url.hostname.endsWith(".local")) {
+        const { endpoints } = await session.defaultSession.resolveHost(url.hostname, { queryType: "A" }).catch(() => ({ endpoints: [] }));
+        if (endpoints[0]) {
+          headers.push(`Host: ${url.host}`);
+          url.hostname = endpoints[0].address;
+        }
+      }
+      if (this.token !== data.token) return;
+      await this.mpv.set("http-header-fields", headers);
+      await this.mpv.set("speed", Number(data.rate) || 1);
+      await this.setVolume(data);
+      await this.mpv.set("pause", !!data.paused);
+      if (this.token !== data.token) return;
+      const options = {
+        start: data.start > 0 ? String(data.start) : "none",
+        aid: Number.isInteger(data.audio) ? String(data.audio + 1) : "auto",
+      };
+      const result = await this.mpv.command("loadfile", url.href, "replace", -1, options);
+      if (this.token === data.token) this.entry = result?.playlist_entry_id;
+      this.keepAwake(!data.paused);
+    }
+
+    keepAwake(on) {
+      if (on && this.wakeLock === null) this.wakeLock = powerSaveBlocker.start("prevent-display-sleep");
+      if (!on && this.wakeLock !== null) {
+        powerSaveBlocker.stop(this.wakeLock);
+        this.wakeLock = null;
+      }
+    }
+
+    // ── Ending ──────────────────────────────────────────────────────────────
+
+    /** The window's close button: let Silo save the position before it goes. */
+    leave() {
+      if (this.leaving || this.closed) return;
+      this.leaving = true;
+      this.mpv.set("pause", true).catch(() => {});
+      this.wc.send("mpv:leave");
+      setTimeout(() => this.close(), 2500);
+    }
+
+    onMpvExit(err) {
+      if (this.closed) return;
+      if (err) console.error("[zephyr] mpv stopped:", err.message, this.mpv.recentLog.slice(-8).join(" | "));
+      this.close(null, err && !this.values["vo-configured"] ? err : null);
+    }
+
+    /** `destination`: where Silo went when it left the player. `failure`: mpv never showed a window. */
+    close(destination, failure) {
+      if (this.closed) return;
+      this.closed = true;
+      if (playback === this) playback = null;
+      this.keepAwake(false);
+      const main = getMainWindow();
+      if (main && !main.isDestroyed()) {
+        main.show();
+        main.focus();
+        main.webContents.send("mpv:ended");
+        if (failure) main.webContents.send("mpv:fallback", this.request.href, this.request.state);
+        else if (destination) main.webContents.send("mpv:left", destination);
+      }
+      this.mpv.close();
+      fs.rm(this.frames, { force: true }, () => {});
+      // Silo's last progress report may still be on its way.
+      const page = this.window;
+      if (page) setTimeout(() => !page.isDestroyed() && page.destroy(), 1500);
+    }
+  }
+
+  ipcMain.on("mpv:enabled", (event) => {
+    event.returnValue = event.sender === getMainWindow()?.webContents && enabled();
+  });
+
+  // Zephyr's window: a play button was pressed.
+  ipcMain.on("mpv:open", (event, request) => {
+    if (event.sender !== getMainWindow()?.webContents || !getServer()) return;
+    if (typeof request?.href !== "string" || !request.href.startsWith("/watch/")) return;
+    if (playback) playback.close();
+    const mine = new Playback(request);
+    playback = mine;
+    event.sender.send("mpv:started");
+    mine.start().catch((err) => {
+      if (mine.closed) return;
+      console.error("[zephyr] couldn't start mpv:", err.message, mine.mpv?.recentLog.join(" | ") || "");
+      mine.close(null, err);
+    });
+  });
+
+  // The hidden page.
+  ipcMain.on("mpv:init", (event) => {
+    const mine = playback && event.sender === playback.wc ? playback : null;
+    event.returnValue = mine ? { session: mine.request.session, state: mine.lastPath ? null : mine.request.state } : null;
+  });
+  ipcMain.on("mpv:page", (event, type, data) => {
+    if (!playback || event.sender !== playback.wc) return;
+    playback.onPage(type, data).catch((err) => {
+      if (playback && !playback.closed) console.warn(`[zephyr] mpv ${type} failed:`, err.message);
+    });
+  });
+
+  app.on("will-quit", () => playback?.close());
+
+  return {
+    enabled,
+    available: mpvUsable,
+    isPlaying: () => !!playback,
+    stop: () => playback?.close(),
+  };
+}
+
+module.exports = { register };

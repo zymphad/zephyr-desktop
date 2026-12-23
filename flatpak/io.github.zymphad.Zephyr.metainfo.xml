@@ -46,6 +46,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.3.0" date="2026-12-23">
+      <description>
+        <p>Films and episodes now play in mpv, with Silo's own controls, subtitles and progress on top. On Auto the server can send the original file, including HEVC, 10-bit and MKV. Turn it off under Settings → Play Videos with mpv.</p>
+      </description>
+    </release>
     <release version="0.2.5" date="2026-12-22">
       <description>
         <p>File manager columns can be resized by dragging their edges, and going up a folder returns to the folder you came from.</p>

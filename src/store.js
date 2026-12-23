@@ -16,6 +16,8 @@ const DEFAULTS = {
   // Tell Silo's player that HEVC and Matroska can't be played directly, so
   // Auto picks a stream Chromium is sure to play (see preload.js).
   compatiblePlayback: true,
+  // Play videos with mpv instead of Chromium (see docs/mpv-player.md).
+  mpvPlayer: true,
   window: { width: 1440, height: 900, maximized: false },
   // File manager: Silo API key (encrypted when the keyring allows), the
   // NAS-folder-to-Silo-path mappings used for rescans, and the last folder.

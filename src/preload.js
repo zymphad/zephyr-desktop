@@ -36,6 +36,7 @@ if (location.protocol === "file:") {
 } else if (location.protocol === "https:" || location.protocol === "http:") {
   if (ipcRenderer.sendSync("silo:compatiblePlayback")) guardPlaybackCapabilities();
   addOpenFileSource();
+  if (window.top === window && ipcRenderer.sendSync("mpv:enabled")) playWithMpv();
 }
 
 // ── Compatible playback ─────────────────────────────────────────────────────
@@ -106,6 +107,72 @@ function guardPlaybackCapabilities() {
     contextBridge.executeInMainWorld({ func: watchForMissingPicture });
   } catch (err) {
     console.warn("[zephyr] couldn't set up compatible playback:", err);
+  }
+}
+
+// ── Playing with mpv ────────────────────────────────────────────────────────
+// Silo opens its player at /watch/<id>. Zephyr notes the address, with what
+// the Play button asked for, goes straight back, and plays it with mpv.
+// Watch Parties stay in Silo's own player.
+function playWithMpv() {
+  const install = (open, listen) => {
+    const pushState = history.pushState;
+    let passThrough = false;
+    history.pushState = function (state, unused, url) {
+      const target = url == null ? null : new URL(url, location.href);
+      const isWatch =
+        target && target.origin === location.origin && /^\/watch\/[^/]+$/.test(target.pathname) && !target.searchParams.has("room_id");
+      pushState.call(this, state, unused, url);
+      if (!isWatch || passThrough) return;
+      const session = {};
+      for (let i = 0; i < sessionStorage.length; i++) session[sessionStorage.key(i)] = sessionStorage.getItem(sessionStorage.key(i));
+      open({ href: target.pathname + target.search, state: JSON.parse(JSON.stringify(state ?? null)), session });
+      setTimeout(() => history.back(), 0);
+    };
+    const go = (href, state) => {
+      pushState.call(history, state, "", href);
+      dispatchEvent(new PopStateEvent("popstate", { state }));
+    };
+    // The page behind the video stays quiet: no theme music, no audiobook.
+    let quiet = false;
+    const playing = new Set();
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (quiet) return Promise.reject(new DOMException("A video is playing in Zephyr's player.", "NotAllowedError"));
+      playing.add(this);
+      this.addEventListener("pause", () => playing.delete(this), { once: true });
+      return play.call(this);
+    };
+    listen((type, href, state) => {
+      if (type === "started") {
+        quiet = true;
+        for (const element of playing) element.pause();
+      } else if (type === "ended") {
+        quiet = false;
+      } else if (type === "fallback") {
+        // mpv didn't start: use Silo's own player for the rest of the session.
+        passThrough = true;
+        go(href, state);
+      } else if (href !== location.pathname + location.search) {
+        go(href, null);
+      }
+    });
+  };
+  try {
+    contextBridge.executeInMainWorld({
+      func: install,
+      args: [
+        (request) => ipcRenderer.send("mpv:open", request),
+        (callback) => {
+          ipcRenderer.on("mpv:started", () => callback("started", null, null));
+          ipcRenderer.on("mpv:ended", () => callback("ended", null, null));
+          ipcRenderer.on("mpv:fallback", (_e, href, state) => callback("fallback", href, state));
+          ipcRenderer.on("mpv:left", (_e, href) => callback("left", href, null));
+        },
+      ],
+    });
+  } catch (err) {
+    console.warn("[zephyr] couldn't set up mpv playback:", err);
   }
 }
 

@@ -40,6 +40,111 @@ finish-args:
   - --talk-name=org.kde.kwalletd5
   - --talk-name=org.kde.kwalletd6
 modules:
+  # mpv plays the video (see docs/mpv-player.md). Only the parts Zephyr needs
+  # are built, mostly as static libraries that end up inside the mpv binary.
+  - name: ffmpeg
+    config-opts:
+      - --disable-autodetect
+      - --disable-shared
+      - --enable-static
+      - --enable-pic
+      - --enable-version3
+      - --disable-debug
+      - --disable-programs
+      - --disable-doc
+      - --disable-devices
+      - --disable-encoders
+      - --disable-muxers
+      - --enable-openssl
+      - --enable-libdav1d
+      - --enable-zlib
+      - --enable-bzlib
+      - --enable-lzma
+      - --enable-libdrm
+      - --enable-vaapi
+      - --enable-ffnvcodec
+      - --enable-nvdec
+      - --enable-cuvid
+    cleanup: ['*']
+    sources:
+      - type: git
+        url: https://github.com/FFmpeg/FFmpeg.git
+        tag: n8.1.4
+        commit: b591b1fc0f69af869a2462963b96ef8aeeb456b6
+  - name: libass
+    config-opts: [--disable-shared, --enable-static, --with-pic, --disable-libunibreak]
+    cleanup: ['*']
+    sources:
+      - type: git
+        url: https://github.com/libass/libass.git
+        tag: 0.17.5
+        commit: 4a05d8127f525943ebf45fdc6497c9e665947f0d
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - -Dvulkan=enabled
+      - -Dshaderc=enabled
+      - -Dopengl=enabled
+      - -Dlcms=enabled
+      - -Ddemos=false
+      - -Dtests=false
+    cleanup: [/include, /lib/pkgconfig]
+    sources:
+      - type: git
+        url: https://github.com/haasn/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+  # The one X11 library mpv needs that the runtime lacks.
+  - name: libxpresent
+    config-opts: [--disable-shared, --enable-static, --with-pic]
+    cleanup: ['*']
+    sources:
+      - type: archive
+        url: https://archive.ubuntu.com/ubuntu/pool/universe/libx/libxpresent/libxpresent_1.0.0.orig.tar.gz
+        sha256: 92f1bdfb67ae2ffcdb25ad72c02cac5e4912dc9bc792858240df1d7f105946fa
+        mirror-urls:
+          - https://xorg.freedesktop.org/archive/individual/lib/libXpresent-1.0.0.tar.gz
+  - name: mpv
+    buildsystem: meson
+    config-opts:
+      - -Dlibmpv=false
+      - -Dcplayer=true
+      - -Dbuild-date=false
+      - -Dlua=disabled
+      - -Djavascript=disabled
+      - -Dmanpage-build=disabled
+      - -Dlibarchive=disabled
+      - -Dlibcurl=disabled
+      - -Dlibavdevice=disabled
+      - -Djack=disabled
+      - -Dvdpau=disabled
+      - -Dxv=disabled
+      - -Dvaapi-x11=disabled
+      - -Dvdpau-gl-x11=disabled
+      - -Djpeg=disabled
+      - -Dzimg=disabled
+      - -Drubberband=disabled
+      - -Duchardet=disabled
+      - -Dwayland=enabled
+      - -Dx11=enabled
+      - -Dvulkan=enabled
+      - -Degl=enabled
+      - -Dvaapi=enabled
+      - -Dpulse=enabled
+    cleanup:
+      - /etc
+      - /share/applications
+      - /share/bash-completion
+      - /share/doc
+      - /share/fish
+      - /share/icons
+      - /share/metainfo
+      - /share/zsh
+    sources:
+      - type: git
+        url: https://github.com/mpv-player/mpv.git
+        tag: v0.42.0
+        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
   - name: zephyr
     buildsystem: simple
     sources:

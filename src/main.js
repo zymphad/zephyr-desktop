@@ -25,6 +25,7 @@ const {
 const path = require("node:path");
 const { Store } = require("./store");
 const fileManager = require("./filemanager");
+const mpvPlayer = require("./mpv/player");
 
 const APP_ID = "io.github.zymphad.Zephyr";
 const APP_NAME = "Zephyr";
@@ -67,6 +68,8 @@ let currentServer = null;
 let wakeLock = null;
 /** @type {{ open: () => void, close: () => void, toggle: () => void } | null} */
 let files = null;
+/** @type {{ enabled: () => boolean, available: () => boolean, isPlaying: () => boolean, stop: () => void } | null} */
+let player = null;
 
 // ── Server address handling ────────────────────────────────────────────────
 
@@ -429,8 +432,21 @@ function buildAppMenu() {
             click: (item) => store.set("startHidden", item.checked),
           },
           {
+            label: "Play Videos with mpv",
+            type: "checkbox",
+            enabled: !!player?.available(),
+            checked: !!player?.enabled(),
+            click: (item) => {
+              store.set("mpvPlayer", item.checked);
+              if (!item.checked) player?.stop();
+              win?.webContents.reload();
+              buildAppMenu(); // the two settings below apply without mpv only
+            },
+          },
+          {
             label: "Compatible Playback on Auto",
             type: "checkbox",
+            enabled: !player?.enabled(),
             checked: store.get("compatiblePlayback") !== false,
             click: (item) => {
               store.set("compatiblePlayback", item.checked);
@@ -440,6 +456,7 @@ function buildAppMenu() {
           {
             label: "Hardware Video Decoding (restart)",
             type: "checkbox",
+            enabled: !player?.enabled(),
             checked: !!store.get("hardwareVideo"),
             click: (item) => {
               store.set("hardwareVideo", item.checked);
@@ -553,6 +570,12 @@ app.whenReady().then(() => {
     const allowed = ["fullscreen", "notifications", "clipboard-sanitized-write", "pointerLock", "keyboardLock", "speaker-selection"];
     const origin = details.requestingUrl || wc.getURL();
     callback(allowed.includes(permission) && !!currentServer && sameOrigin(origin, currentServer.url));
+  });
+
+  player = mpvPlayer.register({
+    store,
+    getMainWindow: () => win,
+    getServer: () => currentServer,
   });
 
   files = fileManager.register({

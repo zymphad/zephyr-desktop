@@ -19,9 +19,11 @@ server ships them. On top of that it adds what a browser tab can't:
 - **Saved servers.** Add one or more Silo servers by address (`silo.lan:8080`, `https://media.example.com`).
   Each is checked against the server's `/api/v2/system/identity`, so the same server under
   two addresses is recognised, and the app reopens the last server on launch.
+- **Plays with mpv.** Films and episodes play in [mpv](https://mpv.io), with Silo's own controls,
+  subtitles and progress on top. On Auto the server can send the original file, including HEVC,
+  10-bit and MKV, instead of converting it. See [how it works](docs/mpv-player.md).
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
-- **Optional hardware video decoding** through VA-API (off by default, under *Settings*).
 - **No screen blanking** while something is playing.
 - **Tray icon** with show/hide, server switching and *Close to Tray*.
 - Window size and position remembered, single instance, fullscreen on <kbd>F11</kbd>.
@@ -95,6 +97,8 @@ cd zephyr-desktop
 ./flatpak/build.sh --install
 ```
 
+The first build also compiles mpv and FFmpeg, so it takes longer than later ones.
+
 ### Run without Flatpak (development)
 
 ```sh
@@ -117,14 +121,12 @@ npm start
 
 ## Troubleshooting
 
-- **Hardware decoding** is off by default, because some GPUs and drivers play sound with no picture.
-  To try it, tick *Settings → Hardware Video Decoding*. Check driver support with
-  `flatpak run --command=sh io.github.zymphad.Zephyr -c vainfo` (install
-  `org.freedesktop.Platform.VAAPI.Intel` for older Intel GPUs).
-- **A video has sound but no picture on Auto, but plays after picking a quality**: keep *Settings →
-  Compatible Playback on Auto* ticked (the default). It turns off Silo's in-app decode engine and
-  tells Silo not to send HEVC, 10-bit H.264 or MKV files as they are, so Silo repackages or
-  transcodes them. That can use more CPU on the server. Untick it to get the originals.
+- **A video doesn't play properly in mpv**: untick *Settings → Play Videos with mpv* to go back to Silo's
+  own player. If only the picture is wrong, try mpv without the graphics card's decoder first: put
+  `hwdec=no` in `~/.var/app/io.github.zymphad.Zephyr/config/Zephyr/mpv.conf`.
+- **Silo's own player** (with mpv off, and in Watch Parties) has two settings of its own. *Compatible
+  Playback on Auto* (on by default) asks the server to convert files that can play sound with no picture.
+  *Hardware Video Decoding* (off by default) uses the graphics card.
 - **Self-signed HTTPS**: Chromium rejects untrusted certificates. Use a trusted certificate
   (e.g. via your reverse proxy) or connect over `http://` on your LAN.
 - **Settings file**: `~/.var/app/io.github.zymphad.Zephyr/config/Zephyr/settings.json`.
@@ -134,8 +136,9 @@ npm start
 Electron 45 shell (`src/main.js`) around the Silo web client, with a local connect page
 (`src/connect/`) and about window (`src/about/`). Silo's pages run sandboxed with no
 access to Node or to the app's bridge; only the local pages can manage servers.
+Videos play in mpv, a separate program ([details](docs/mpv-player.md)).
 The Flatpak (`flatpak/`) uses the Freedesktop 25.08 runtime and `org.electronjs.Electron2.BaseApp`
-with zypak for Chromium's sandbox.
+with zypak for Chromium's sandbox, and compiles mpv, FFmpeg, libass and libplacebo from source.
 
 ## Branding and trademarks
 
@@ -149,3 +152,7 @@ covered by this repository's license (see [`assets/silo/NOTICE`](assets/silo/NOT
 ## License
 
 MIT for the code in this repository. Silo brand assets: all rights reserved by Silo Media L.L.C.
+
+The Flatpak also contains mpv, FFmpeg, libass and libplacebo, which Zephyr runs as a separate
+program and which keep their own licenses (GPL, LGPL and ISC). The approach to using mpv was
+inspired by [Silage](https://github.com/evman/silage); no code was copied from it.
