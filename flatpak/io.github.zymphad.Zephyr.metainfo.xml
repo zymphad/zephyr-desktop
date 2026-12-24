@@ -46,6 +46,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.3.2" date="2026-12-24">
+      <description>
+        <p>A season's episodes are listed in three rows that fill the width of the window, and the rest scroll down.</p>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-12-24">
       <description>
         <p>HDR films play in HDR on an HDR screen. Auto quality now starts with the original file, even when the server can convert it, and only goes lower when playback keeps buffering. Playback info shows whether the original is playing and whether HDR reaches the screen. The mouse cursor hides together with the controls.</p>
