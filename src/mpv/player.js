@@ -12,6 +12,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { Mpv, mpvHasOption, mpvUsable } = require("./mpv");
+const { configFile, readConfig, saveConfig } = require("./config");
+const { actionFor, keyList } = require("./keys");
 const { inputEventsFor, overlaySize, mpvVolume, endedEarly, srtFrom, subtitleLook, isHdr } = require("./convert");
 
 const OVERLAY_ID = 1;
@@ -32,12 +34,12 @@ const PAGE_CSS = `
   html:not(.zephyr-page-subtitles) .JASSUB, html:not(.zephyr-page-subtitles) .player-container > canvas { display: none !important; }
 `;
 
-const ownConfig = () => path.join(app.getPath("userData"), "mpv.conf");
+const screenshots = () => path.join(app.getPath("pictures"), "Zephyr");
 
 /** Subtitle options set in the user's own mpv.conf, which Silo's settings leave alone. */
 function ownSubtitleOptions() {
   try {
-    const names = [...fs.readFileSync(ownConfig(), "utf8").matchAll(/^\s*(?:--)?(sub-[\w-]+)/gm)].map((m) => m[1]);
+    const names = [...readConfig().matchAll(/^\s*(?:--)?(sub-[\w-]+)/gm)].map((m) => m[1]);
     const other = { "sub-border-size": "sub-outline-size", "sub-border-color": "sub-outline-color", "sub-shadow-color": "sub-back-color" };
     return new Set(names.map((name) => other[name] || name));
   } catch {
@@ -53,7 +55,8 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent, hdr }) {
     terminal: "yes",
     "input-terminal": "no",
     "msg-level": "all=warn",
-    // Silo's page has the controls; mpv only forwards input.
+    // Silo's page has the controls, and what a key does is in keys.js; mpv only
+    // forwards input. Texts are still shown for keys, see showText().
     "osd-level": "0",
     "input-default-bindings": "no",
     "window-dragging": "no",
@@ -83,6 +86,8 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent, hdr }) {
     "tls-verify": "yes",
     "user-agent": userAgent,
     "audio-client-name": "Zephyr",
+    "screenshot-dir": screenshots(),
+    "screenshot-template": "Zephyr %tY-%tm-%td %tH.%tM.%tS",
     "wayland-app-id": "io.github.zymphad.Zephyr",
     "x11-name": "zephyr",
     title,
@@ -98,7 +103,7 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent, hdr }) {
   if (!process.env.FLATPAK_ID && mpvHasOption("osc")) Object.assign(options, { osc: "no", ytdl: "no" });
   if (process.env.ZEPHYR_MPV_OPTIONS) Object.assign(options, JSON.parse(process.env.ZEPHYR_MPV_OPTIONS));
   // Anyone who wants to tune mpv can: this file is read last.
-  if (fs.existsSync(ownConfig())) options.include = ownConfig();
+  if (fs.existsSync(configFile())) options.include = configFile();
   return options;
 }
 
@@ -124,7 +129,7 @@ function register({ store, getMainWindow, getServer }) {
       this.values = {};
       this.queuedSeek = null;
       this.lastPath = null;
-      this.subtitle = { id: 0, file: null, look: {}, lift: 0, set: {}, own: ownSubtitleOptions() };
+      this.subtitle = { id: 0, file: null, look: {}, lift: 0, moved: 0, set: {}, own: ownSubtitleOptions() };
     }
 
     async start() {
@@ -313,9 +318,48 @@ function register({ store, getMainWindow, getServer }) {
         return this.toPage("media-key", { key: media });
       }
       if (/^Ctrl\+q$/i.test(key)) return void (state !== "u" && app.quit());
-      if (key === "F11") return void (state !== "u" && this.mpv.command("cycle", "fullscreen").catch(() => {}));
       const back = key === "MBTN_BACK" || key === "GO_BACK";
+      const action = back ? null : actionFor(key);
+      if (action) {
+        // The page answers with "key": an open menu there gets the key itself.
+        if (state !== "u" && (state !== "r" || action.repeats)) this.toPage("key", { key, text, action });
+        else if (state === "r") this.toPage("key", { key, text, action: null });
+        return;
+      }
       for (const event of inputEventsFor(back ? "ESC" : key, text, state)) this.wc.sendInputEvent(event);
+    }
+
+    /** One of mpv's keyboard controls, once Silo's player has left it to mpv. */
+    async onAction({ key, text, forPage, frame, leave, show }) {
+      if (forPage) {
+        for (const event of inputEventsFor(key, text, "p")) this.wc.sendInputEvent(event);
+        return;
+      }
+      if (leave) return this.leave();
+      if (show) return this.showText(`$>${show}`); // "$>": without filling anything in
+      if (frame === "frame-step" || frame === "frame-back-step") return this.mpv.command(frame);
+      const action = actionFor(key);
+      if (action?.moveSubtitles) {
+        this.subtitle.moved += action.moveSubtitles;
+        if (this.subtitle.own.has("sub-pos")) await this.mpv.command("add", "sub-pos", action.moveSubtitles);
+        else await this.styleSubtitles();
+        return this.showText("Subtitle position: ${sub-pos}");
+      }
+      if (!action?.mpv) return;
+      try {
+        if (action.screenshot) await fs.promises.mkdir(screenshots(), { recursive: true });
+        for (const command of action.mpv) await this.mpv.command(...command);
+        if (action.screenshot) return this.showText("Screenshot saved in Pictures/Zephyr");
+      } catch (err) {
+        if (action.screenshot) return this.showText("Couldn't save the screenshot");
+        throw err;
+      }
+      return this.showText(action.text);
+    }
+
+    /** A short text over the video. mpv fills in ${properties}. */
+    async showText(text) {
+      if (text) await this.mpv.command("expand-properties", "show-text", text, 1500, 0);
     }
 
     // ── mpv to the page ─────────────────────────────────────────────────────
@@ -463,7 +507,7 @@ function register({ store, getMainWindow, getServer }) {
     // ── The page to mpv ─────────────────────────────────────────────────────
 
     async onPage(type, data) {
-      if (type !== "load" && type !== "fullscreen" && type !== "cursor" && data.token !== this.token) return;
+      if (!["load", "fullscreen", "cursor", "key"].includes(type) && data.token !== this.token) return;
       switch (type) {
         case "load":
           return this.load(data);
@@ -492,6 +536,8 @@ function register({ store, getMainWindow, getServer }) {
           return this.placeVideo(data);
         case "fullscreen":
           return this.mpv.set("fullscreen", !!data.on);
+        case "key":
+          return this.onAction(data);
         case "cursor":
           return this.mpv.set("cursor-autohide", data.hidden ? "always" : "no");
       }
@@ -563,7 +609,7 @@ function register({ store, getMainWindow, getServer }) {
       const turn = (subtitle.styleTurn = (subtitle.styleTurn || 0) + 1);
       const options = subtitleLook(subtitle.look, subtitle.brightness, subtitle.lift);
       // Discs place their own subtitles low in the picture.
-      options["sub-pos"] = 100 - Math.round(Math.max(0, subtitle.lift - 0.06) * 100);
+      options["sub-pos"] = Math.min(150, Math.max(0, 100 + subtitle.moved - Math.round(Math.max(0, subtitle.lift - 0.06) * 100)));
       for (const [name, value] of Object.entries(options)) {
         if (subtitle.own.has(name) || subtitle.set[name] === value) continue;
         subtitle.set[name] = value;
@@ -681,6 +727,17 @@ function register({ store, getMainWindow, getServer }) {
       console.error("[zephyr] couldn't start mpv:", err.message, mine.mpv?.recentLog.join(" | ") || "");
       mine.close(null, err);
     });
+  });
+
+  // The mpv page in Silo's admin panel (src/preload.js).
+  const fromAdmin = (event) => event.senderFrame === getMainWindow()?.webContents.mainFrame;
+  ipcMain.handle("mpv:config", (event) => {
+    if (!fromAdmin(event)) return null;
+    return { text: readConfig(), file: configFile(), keys: keyList(), usable: mpvUsable(), enabled: enabled() };
+  });
+  ipcMain.handle("mpv:save-config", (event, text) => {
+    if (!fromAdmin(event) || typeof text !== "string") return null;
+    return saveConfig(text);
   });
 
   // The hidden page.

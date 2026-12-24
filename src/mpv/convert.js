@@ -77,6 +77,23 @@ function srtFrom(cues) {
     .join("\n");
 }
 
+/** The lines of a config file that mpv rejected, from what it printed: [{ line, message }]. */
+function configProblems(output) {
+  const problems = [];
+  let reason = null;
+  for (const text of output.split("\n")) {
+    const at = /\.conf:(\d+): (.+)$/.exec(text);
+    if (at) {
+      const option = /^setting option (\S+)='(.*)' failed\.$/.exec(at[2]);
+      problems.push({ line: Number(at[1]), message: option ? reason || `${option[1]} can't be set to "${option[2]}"` : at[2] });
+      reason = null;
+    } else if (/^Error parsing option (\S+) \(option not found\)$/.test(text)) {
+      reason = `mpv has no option "${/option (\S+)/.exec(text)[1]}"`;
+    }
+  }
+  return problems;
+}
+
 const FONT_SIZES = { small: 20, medium: 26, large: 32, xlarge: 40, xxlarge: 48 };
 
 /** "#rrggbb" with an opacity from 0 to 1 and a brightness from 0 to 1, as mpv's "#AARRGGBB". */
@@ -122,4 +139,4 @@ function isHdr(gamma) {
   return ["pq", "hlg", "scrgb"].includes(gamma);
 }
 
-module.exports = { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook, isHdr };
+module.exports = { configProblems, overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook, isHdr };

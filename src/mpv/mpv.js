@@ -154,4 +154,4 @@ class Mpv extends EventEmitter {
   }
 }
 
-module.exports = { Mpv, mpvHasOption, mpvUsable, mpvVersion };
+module.exports = { Mpv, mpvCommand, mpvHasOption, mpvUsable, mpvVersion };

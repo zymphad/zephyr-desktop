@@ -35,6 +35,8 @@ finish-args:
   - --filesystem=/media
   - --filesystem=/run/media
   - --filesystem=xdg-run/gvfs
+  # Screenshots of a video (the S key)
+  - --filesystem=xdg-pictures/Zephyr:create
   # Keyring for the encrypted Silo API key (KWallet on Plasma, Secret Service elsewhere)
   - --talk-name=org.freedesktop.secrets
   - --talk-name=org.kde.kwalletd5
@@ -54,6 +56,8 @@ modules:
       - --disable-doc
       - --disable-devices
       - --disable-encoders
+      # For mpv's screenshots
+      - --enable-encoder=mjpeg,png
       - --disable-muxers
       - --enable-openssl
       - --enable-libdav1d

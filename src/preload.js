@@ -37,6 +37,7 @@ if (location.protocol === "file:") {
   if (ipcRenderer.sendSync("silo:compatiblePlayback")) guardPlaybackCapabilities();
   addOpenFileSource();
   addVersionToAdmin();
+  addMpvToAdmin();
   makeBackGoBack();
   showEpisodesInRows();
   if (window.top === window && ipcRenderer.sendSync("mpv:enabled")) playWithMpv();
@@ -327,6 +328,214 @@ function addVersionToAdmin() {
   }
 
   const start = () => {
+    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+    scan();
+  };
+  if (document.body) start();
+  else window.addEventListener("DOMContentLoaded", start, { once: true });
+}
+
+// ── mpv in the admin panel ──────────────────────────────────────────────────
+// An "mpv" entry at the end of Silo's admin sidebar opens a page of Zephyr's
+// own in place of Silo's: the user's mpv.conf and a list of mpv's keys. It sits
+// in a closed shadow root, so that the server's page can't read or fill it in.
+function addMpvToAdmin() {
+  const ITEM = "data-zephyr-mpv-item";
+  const OPEN = "zephyrMpv"; // <html data-zephyr-mpv> while the page shows
+  const PAGE_CSS = `
+    html[data-zephyr-mpv] #main-content > :not([data-zephyr-mpv-page]) { display: none !important; }
+    html[data-zephyr-mpv] aside[data-layout] nav [aria-current="page"]:not([${ITEM}]) {
+      background: none !important; color: var(--muted-foreground) !important;
+    }
+    html[data-zephyr-mpv] aside[data-layout] nav [aria-current="page"]:not([${ITEM}]) > .absolute { display: none !important; }
+    [${ITEM}][aria-current="page"] { background: var(--accent) !important; color: var(--primary) !important; }
+  `;
+  const ICON = '<path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>';
+  const EXAMPLE = [
+    "# One option per line, for example:", "", "# Sharper scaling, for a strong graphics card", "profile=high-quality", "",
+    "# Smoother motion", "video-sync=display-resample", "interpolation=yes", "", "# Subtitles further from the bottom edge", "sub-margin-y=60",
+  ].join("\n");
+  const SHADOW_CSS = `
+    :host { display: block; max-width: 60rem; color: var(--foreground); font: 0.875rem/1.5 inherit; }
+    h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+    p { margin: 0.25rem 0 0; color: var(--muted-foreground); }
+    section, details { margin-top: 1.5rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--card); padding: 1.25rem; }
+    h2, summary { margin: 0; font-size: 1rem; font-weight: 600; }
+    code, textarea, kbd { font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 0.8125rem; }
+    textarea {
+      box-sizing: border-box; display: block; width: 100%; min-height: 18rem; margin-top: 1rem; padding: 0.75rem; resize: vertical;
+      color: inherit; background: var(--background); border: 1px solid var(--border); border-radius: 0.625rem; line-height: 1.6; tab-size: 4;
+    }
+    textarea::placeholder { color: var(--muted-foreground); opacity: 0.6; }
+    :is(textarea, button, summary, a):focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1rem; }
+    button {
+      padding: 0.5rem 1rem; border: 1px solid var(--border); border-radius: 0.625rem; font: inherit; font-weight: 600; cursor: pointer;
+      color: inherit; background: none;
+    }
+    button.main { color: var(--primary-foreground); background: var(--primary); border-color: transparent; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .status { color: var(--muted-foreground); }
+    ul { margin: 0.75rem 0 0; padding-left: 1.25rem; }
+    ul:empty { display: none; }
+    a { color: inherit; }
+    summary { cursor: pointer; }
+    h3 { margin: 1.25rem 0 0.25rem; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 0.375rem 0; border-top: 1px solid var(--border); vertical-align: top; }
+    tr:first-child td { border-top: 0; }
+    td:first-child { width: 40%; padding-right: 1rem; }
+    kbd {
+      display: inline-block; margin: 0 0.375rem 0.125rem 0; padding: 0 0.4375rem; white-space: nowrap;
+      border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 0.375rem; background: var(--background);
+    }
+  `;
+
+  const make = (tag, properties = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), properties);
+    node.append(...children);
+    return node;
+  };
+
+  function buildPage(config) {
+    const host = make("div");
+    host.setAttribute("data-zephyr-mpv-page", "");
+    const root = host.attachShadow({ mode: "closed" });
+
+    let saved = config.text;
+    const editor = make("textarea", { value: saved, placeholder: EXAMPLE, spellcheck: false, autocomplete: "off", ariaLabel: "mpv.conf" });
+    const save = make("button", { className: "main", type: "button", textContent: "Save" });
+    const undo = make("button", { type: "button", textContent: "Undo changes" });
+    const status = make("span", { className: "status", role: "status" });
+    const problems = make("ul");
+    const refresh = () => {
+      save.disabled = undo.disabled = editor.value === saved;
+    };
+    const changed = () => {
+      status.textContent = "";
+      problems.replaceChildren();
+      refresh();
+    };
+    editor.addEventListener("input", changed);
+    undo.addEventListener("click", () => {
+      editor.value = saved;
+      changed();
+    });
+    const store = async (event) => {
+      if (!event.isTrusted || save.disabled) return;
+      const text = editor.value;
+      save.disabled = true;
+      const result = await ipcRenderer.invoke("mpv:save-config", text).catch((err) => ({ ok: false, error: err.message }));
+      if (result?.ok) saved = text;
+      const found = result?.problems || [];
+      status.textContent = !result?.ok
+        ? `Couldn't save: ${result?.error || "unknown error"}`
+        : found.length
+          ? "Saved, but mpv skips these lines:"
+          : "Saved. It applies from the next video.";
+      problems.replaceChildren(...found.map(({ line, message }) => make("li", { textContent: `Line ${line}: ${message}` })));
+      refresh();
+    };
+    save.addEventListener("click", store);
+    editor.addEventListener("keydown", (event) => {
+      // Silo's own shortcuts stay out of the editor.
+      event.stopPropagation();
+      if (event.ctrlKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        store(event);
+      }
+    });
+    refresh();
+
+    const manual = make("a", { href: "https://mpv.io/manual/stable/#options", target: "_blank", rel: "noreferrer", textContent: "mpv's manual" });
+    const tables = config.keys.flatMap(({ title, rows }) => [
+      make("h3", { textContent: title }),
+      make("table", {}, make("tbody", {}, ...rows.map(({ keys, does }) =>
+        make("tr", {}, make("td", {}, ...keys.map((key) => make("kbd", { textContent: key }))), make("td", { textContent: does })),
+      ))),
+    ]);
+    const off = !config.usable
+      ? "mpv isn't installed on this computer, so Silo's own player is used."
+      : !config.enabled
+        ? "mpv is off now. Turn it on under Settings → Play Videos with mpv."
+        : null;
+    root.append(
+      make("style", { textContent: SHADOW_CSS }),
+      make("h1", { textContent: "mpv" }),
+      make("p", { textContent: "Zephyr's video player. These settings are for this computer only, not for the server." }),
+      ...(off ? [make("p", { textContent: off })] : []),
+      make("section", {},
+        make("h2", { textContent: "mpv.conf" }),
+        make("p", {}, "Your own mpv options. They win over Zephyr's, and apply from the next video. See ", manual, "."),
+        editor,
+        make("div", { className: "actions" }, save, undo, status),
+        problems,
+        make("p", {}, "Saved as ", make("code", { textContent: config.file })),
+      ),
+      make("details", {},
+        make("summary", { textContent: "Keyboard controls" }),
+        make("p", { textContent: "They work while a video plays. When a menu is open, the keys move through the menu instead." }),
+        ...tables,
+        make("p", { textContent: "Not available in Zephyr: mpv's console, its own menus and its statistics page. Playback info (i) shows Silo's panel instead." }),
+      ),
+    );
+    return host;
+  }
+
+  let page = null;
+  const items = () => document.querySelectorAll(`[${ITEM}]`);
+
+  async function open() {
+    const config = page ? null : await ipcRenderer.invoke("mpv:config");
+    if (config) page ??= buildPage(config); // kept, with any unsaved text
+    const main = document.getElementById("main-content");
+    if (!page || !main) return;
+    main.append(page);
+    document.documentElement.dataset[OPEN] = "";
+    for (const item of items()) item.setAttribute("aria-current", "page");
+    scrollTo(0, 0);
+  }
+
+  function close() {
+    if (!(OPEN in document.documentElement.dataset)) return;
+    delete document.documentElement.dataset[OPEN];
+    for (const item of items()) item.removeAttribute("aria-current");
+    page?.remove();
+  }
+
+  function scan() {
+    if (!location.pathname.startsWith("/admin")) return;
+    // Both the sidebar and, in a narrow window, the drawer that replaces it.
+    for (const sidebar of document.querySelectorAll("aside[data-layout]")) {
+      const nav = sidebar.querySelector("nav");
+      const group = nav?.querySelector(':scope > [role="group"]');
+      const like = group?.querySelector("li > a:not([aria-current])") || nav?.querySelector("li > a:not([aria-current])");
+      if (!like?.querySelector("svg") || nav.querySelector(`[${ITEM}]`)) continue;
+      const heading = make("h3", { className: group.querySelector("h3")?.className || "", textContent: "Zephyr" });
+      const icon = like.querySelector("svg").cloneNode(false);
+      icon.innerHTML = ICON;
+      const button = make("button", { type: "button", className: like.className },
+        make("span", { className: like.querySelector("svg").parentElement.className }, icon), make("span", { textContent: "mpv" }));
+      button.setAttribute(ITEM, "");
+      if (OPEN in document.documentElement.dataset) button.setAttribute("aria-current", "page");
+      button.addEventListener("click", (event) => {
+        if (!event.isTrusted) return;
+        open().catch((err) => console.error("[zephyr] couldn't open the mpv page:", err));
+        // The drawer closes as it does for Silo's own entries.
+        if (sidebar.dataset.layout === "drawer") sidebar.parentElement.querySelector(":scope > button")?.click();
+      });
+      const list = make("ul", { className: group.querySelector("ul")?.className || "" }, make("li", {}, button));
+      const section = make("div", {}, heading, list);
+      section.setAttribute("role", "group");
+      nav.append(section);
+    }
+  }
+
+  document.addEventListener("click", (event) => event.target.closest?.("aside[data-layout] a[href]") && close(), true);
+  window.navigation?.addEventListener("currententrychange", close);
+
+  const start = () => {
+    webFrame.insertCSS(PAGE_CSS);
     new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
     scan();
   };

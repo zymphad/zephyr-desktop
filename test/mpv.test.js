@@ -1,7 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook, isHdr } = require("../src/mpv/convert");
+const { overlaySize, mpvVolume, endedEarly, inputEventsFor, srtFrom, subtitleLook, isHdr, configProblems } = require("../src/mpv/convert");
+const { actionFor, keyList } = require("../src/mpv/keys");
 
 test("the page keeps its size on small windows and is capped on 4K", () => {
   assert.deepEqual(overlaySize({ w: 1440, h: 900, scale: 1 }), { width: 1440, height: 900, zoom: 1 });
@@ -61,4 +62,33 @@ test("Silo's subtitle appearance becomes mpv options", () => {
 
 test("HDR is told from mpv's transfer names", () => {
   assert.deepEqual(["pq", "hlg", "gamma2.2", "bt.1886", undefined].map(isHdr), [true, true, false, false, false]);
+});
+
+test("mpv's keys are found however mpv spells them", () => {
+  assert.deepEqual(actionFor("RIGHT").page, "seek");
+  assert.equal(actionFor("SPACE").page, actionFor("p").page);
+  assert.notDeepEqual(actionFor("m"), actionFor("M"));
+  assert.ok(actionFor("s").screenshot);
+  assert.ok(!actionFor("Ctrl+Alt+k"));
+});
+
+test("the list in the admin panel covers every key", () => {
+  const rows = keyList().flatMap((group) => group.rows);
+  assert.ok(rows.length > 40);
+  assert.ok(rows.every((row) => row.does && row.keys.length && row.keys.every(Boolean)));
+  const shown = rows.flatMap((row) => row.keys);
+  assert.equal(new Set(shown).size, shown.length); // no key does two things
+});
+
+test("mpv's complaints about mpv.conf name the line", () => {
+  const output = [
+    "Error parsing option nosuch (option not found)",
+    "/x/mpv.conf:2: setting option nosuch='1' failed.",
+    "/x/mpv.conf:5: setting option scale='wrong' failed.",
+  ].join("\n");
+  assert.deepEqual(configProblems(output), [
+    { line: 2, message: 'mpv has no option "nosuch"' },
+    { line: 5, message: 'scale can\'t be set to "wrong"' },
+  ]);
+  assert.deepEqual(configProblems("Playing: film.mkv\n"), []);
 });

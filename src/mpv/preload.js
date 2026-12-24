@@ -286,6 +286,121 @@ function installMpvElement(bridge) {
     return { controls, plan, look: setting("playback.subtitle_appearance"), brightness: setting("playback.subtitle_brightness") };
   }
 
+  // ── mpv's keyboard controls ───────────────────────────────────────────────
+  // See keys.js. The ones that concern Silo's player go through its controls, so
+  // that its buttons, its progress reports and converted videos stay right.
+
+  /** Whether an open menu, a dialog or a control picked with Tab should get this key. */
+  function pageWantsKey(key) {
+    const focused = document.activeElement;
+    if (focused?.matches("input:not([type=range]), textarea, select, [contenteditable]")) return true;
+    const open = document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"], [data-player-menu], dialog[open]');
+    if ([...open].some((menu) => menu.checkVisibility({ visibilityProperty: true }))) return true;
+    if (!focused?.matches(":focus-visible")) return false;
+    if (focused.matches('[role="slider"], input')) return /^(LEFT|RIGHT|UP|DOWN|HOME|PGUP|PGDWN)$/.test(key);
+    return focused.matches("a, button") && /^(ENTER|KP_ENTER|SPACE| )$/.test(key);
+  }
+
+  const clock = (seconds) => {
+    const s = Math.max(0, Math.floor(seconds || 0));
+    const two = (n) => String(n).padStart(2, "0");
+    return `${s >= 3600 ? `${Math.floor(s / 3600)}:` : ""}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+  };
+
+  /** Where the last of several quick seeks went; Silo's controls show it a moment later. */
+  let sought = { at: 0, to: 0 };
+
+  function runKey({ key, text, action }) {
+    const answer = (data) => bridge.send("key", { key, text, ...data });
+    if (pageWantsKey(key)) return answer({ forPage: true });
+    if (!action) return; // held, for something that doesn't repeat
+    if (!action.page) return answer({});
+    const show = (message) => answer({ show: message });
+    const { value } = action;
+    if (action.page === "leave") return answer({ leave: true });
+    if (action.page === "escape") return fullscreenElement ? document.exitFullscreen() : answer({ forPage: true });
+    const player = current;
+    const controls = player && readPlayer(player.element)?.controls;
+    if (action.page === "fullscreen" && !controls?.onFullscreenToggle) {
+      return fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    }
+    if (!controls) return;
+
+    const pick = (list, index) => list[(index + value + list.length) % list.length];
+    const seek = (to) => {
+      const target = Math.max(0, controls.duration > 0 ? Math.min(to, controls.duration - 1) : to);
+      sought = { at: performance.now(), to: target };
+      controls.onSeek(target);
+      show(`${clock(target)} / ${clock(controls.duration)}`);
+    };
+    const now = performance.now() - sought.at < 1000 ? sought.to : controls.currentTime;
+    switch (action.page) {
+      case "pause":
+        return controls.onPlayPause();
+      case "seek":
+        return seek(now + value);
+      case "start":
+        return seek(0);
+      case "chapter": {
+        const chapters = controls.chapters || [];
+        // Shortly after a chapter's start, "previous" means the one before it.
+        const at = chapters.findLastIndex((c) => c.start_seconds <= now + 0.5);
+        const again = value < 0 && at >= 0 && now - chapters[at].start_seconds > 3;
+        const chapter = chapters[again ? at : at + value];
+        if (!chapters.length) return show("No chapters");
+        return chapter ? seek(chapter.start_seconds) : show(value > 0 ? "Last chapter" : "First chapter");
+      }
+      case "frame":
+        if (!player.isPaused) controls.onPlayPause();
+        return answer({ frame: value });
+      case "speed": {
+        if (!controls.onPlaybackSpeedChange) return;
+        const speed = value ? Math.min(4, Math.max(0.25, Math.round((controls.playbackSpeed || 1) * value * 100) / 100)) : 1;
+        controls.onPlaybackSpeedChange(speed);
+        return show(`Speed: ${speed}×`);
+      }
+      case "episode": {
+        const [has, go] = value > 0 ? [controls.hasNextEpisode, controls.onNextEpisode] : [controls.hasPrevEpisode, controls.onPrevEpisode];
+        return has && go ? go() : show(value > 0 ? "No next episode" : "No previous episode");
+      }
+      case "volume": {
+        // Steps of mpv's volume, which is the cube root of a media element's.
+        const volume = Math.min(100, Math.max(0, Math.round(Math.cbrt(controls.volume) * 100) + value));
+        controls.onVolumeChange((volume / 100) ** 3);
+        return show(`Volume: ${volume}%`);
+      }
+      case "mute":
+        controls.onMutedChange(!controls.muted);
+        return show(controls.muted ? "Sound on" : "Muted");
+      case "audio": {
+        const { audioTracks, activeAudioIndex } = controls;
+        if (audioTracks.length < 2 || !controls.onAudioSelect) return show("No other audio track");
+        const next = (activeAudioIndex + 1) % audioTracks.length;
+        controls.onAudioSelect(next, now);
+        const track = audioTracks[next];
+        return show(`Audio: ${track.title || track.language || next + 1}`);
+      }
+      case "subtitles": {
+        const choices = [null, ...controls.subtitleTracks];
+        if (choices.length < 2) return show("No subtitles");
+        const next = pick(choices, choices.findIndex((t) => (t ? t.index : null) === controls.activeSubtitleIndex));
+        controls.onSubtitleSelect(next ? next.index : null);
+        return show(`Subtitles: ${next ? next.label || next.language || next.index : "off"}`);
+      }
+      case "subtitle-delay": {
+        const delay = (controls.subtitleDelayMs || 0) + value;
+        controls.onSubtitleDelayChange(delay);
+        return show(`Subtitle delay: ${delay} ms`);
+      }
+      case "fullscreen":
+        return controls.onFullscreenToggle();
+      case "time":
+        return show(`${clock(now)} / ${clock(controls.duration)}`);
+      case "info":
+        return controls.onTogglePlaybackInfo();
+    }
+  }
+
   /** Follows Silo's subtitle choice for one <video> address and hands it to mpv. */
   class Subtitles {
     constructor(player) {
@@ -994,6 +1109,8 @@ function installMpvElement(bridge) {
     } else if (type === "media-key") {
       if (data.key === "playpause") mediaKey({ action: current?.isPaused ? "play" : "pause" });
       else mediaKey({ action: data.key });
+    } else if (type === "key") {
+      runKey(data);
     } else if (current && data.token === current.token) {
       current.receive(type, data);
     }

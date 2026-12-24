@@ -22,6 +22,7 @@ server ships them. On top of that it adds what a browser tab can't:
 - **Plays with mpv.** Films and episodes play in [mpv](https://mpv.io), with Silo's own controls,
   subtitles and progress on top. On Auto the server can send the original file, including HEVC,
   10-bit and MKV, instead of converting it. See [how it works](docs/mpv-player.md).
+  mpv's keyboard controls work, and the admin panel has an editor for `mpv.conf`.
 - **HDR.** On a Wayland desktop such as KDE Plasma, HDR videos are shown in HDR when the screen has HDR turned on.
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
@@ -131,11 +132,14 @@ npm start
 | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Quit |
 | <kbd>Alt</kbd> | Show the menu bar |
 
+While a video plays, [mpv's own keys](https://mpv.io/manual/stable/#keyboard-control) work. The full
+list is in the admin panel under *Zephyr → mpv → Keyboard controls*.
+
 ## Troubleshooting
 
 - **A video doesn't play properly in mpv**: untick *Settings → Play Videos with mpv* to go back to Silo's
   own player. If only the picture is wrong, try mpv without the graphics card's decoder first: put
-  `hwdec=no` in `~/.var/app/io.github.zymphad.Zephyr/config/Zephyr/mpv.conf`.
+  `hwdec=no` in *Admin → Zephyr → mpv*.
 - **Silo's own player** (with mpv off, and in Watch Parties) has two settings of its own. *Compatible
   Playback on Auto* (on by default) asks the server to convert files that can play sound with no picture.
   *Hardware Video Decoding* (off by default) uses the graphics card.

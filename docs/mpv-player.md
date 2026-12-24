@@ -31,6 +31,25 @@ Progress, next episode, quality, subtitles and audio tracks are therefore still 
 Media keys and Plasma's media controls work through the hidden page, which plays silence because
 Chromium only offers them for pages with sound.
 
+## Keyboard controls
+
+mpv's default keys work, but Zephyr handles them (`src/mpv/keys.js`) instead of mpv's own bindings, so
+that Silo's controls, saved position and track choice stay in step:
+
+- **Seeking, pause, volume, speed, tracks, chapters and episodes** go through Silo's player.
+- **Picture, subtitle look, loops and screenshots** go straight to mpv. Screenshots are saved in
+  *Pictures/Zephyr*.
+- **While a menu is open or a control has the focus**, its keys go to Silo's page as before.
+
+The same table fills the list in the admin panel. mpv is built without Lua, so its console, statistics
+page and menus don't exist here. An `input.conf` is not read.
+
+## mpv.conf
+
+*Admin → Zephyr → mpv* edits `~/.var/app/io.github.zymphad.Zephyr/config/Zephyr/mpv.conf`. The options
+are loaded after Zephyr's own and apply from the next video. On saving, mpv reads the file once, and
+the page lists the lines it rejects. The file belongs to this computer, not to the server.
+
 ## Subtitles
 
 mpv draws the subtitles. Silo still decides which track is on, its delay and its look.
