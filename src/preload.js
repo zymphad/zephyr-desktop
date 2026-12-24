@@ -3,7 +3,7 @@
 // "Open File Source" entry to the show/movie menu, from this isolated script.
 "use strict";
 
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 
 if (location.protocol === "file:") {
   contextBridge.exposeInMainWorld("siloDesktop", {
@@ -38,6 +38,7 @@ if (location.protocol === "file:") {
   addOpenFileSource();
   addVersionToAdmin();
   makeBackGoBack();
+  showEpisodesInRows();
   if (window.top === window && ipcRenderer.sendSync("mpv:enabled")) playWithMpv();
 }
 
@@ -363,6 +364,99 @@ function makeBackGoBack() {
 
   const start = () => {
     new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+    scan();
+  };
+  if (document.body) start();
+  else window.addEventListener("DOMContentLoaded", start, { once: true });
+}
+
+// ── Episodes in rows ────────────────────────────────────────────────────────
+// Silo lists a season's episodes in one row that scrolls sideways. In Zephyr
+// they fill the window's width, three rows high, and the rest scroll down.
+function showEpisodesInRows() {
+  const ROWS = 3;
+  // The season tabs are a carousel too, further inside.
+  const VIEWPORT = ".episode-detail-navigation > .embla__viewport";
+  const LIST = `${VIEWPORT} > .embla__container`;
+  const CSS_TEXT = `
+    ${VIEWPORT} { overflow: hidden auto; scrollbar-width: thin; }
+    ${LIST} {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+      transform: none !important; cursor: auto;
+    }
+    ${LIST} > .embla__slide { width: auto; min-width: 0; transform: none !important; }
+    /* The arrows that move the row sideways. */
+    .episode-detail-navigation:has(> .embla__viewport) > :first-child > .ms-auto > .hidden.gap-2 { display: none !important; }
+  `;
+
+  let viewport = null;
+  let revealed = null;
+
+  function fit() {
+    const list = viewport?.firstElementChild;
+    if (!list?.firstElementChild) return;
+    const top = list.getBoundingClientRect().top;
+    const rows = [...new Set([...list.children].map((slide) => Math.round(slide.getBoundingClientRect().top - top)))];
+    if (rows.length <= ROWS) {
+      viewport.style.maxHeight = "";
+      return;
+    }
+    const { paddingTop, paddingBottom } = getComputedStyle(viewport);
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    viewport.style.maxHeight = `${rows[ROWS] - gap + parseFloat(paddingTop) + parseFloat(paddingBottom)}px`;
+  }
+
+  /** Scrolls the list, and not the page, until the current episode is in view. */
+  function revealCurrent() {
+    const slide = viewport?.querySelector('[aria-current="true"]')?.closest(".embla__slide");
+    if (!slide) return;
+    const box = viewport.getBoundingClientRect();
+    const card = slide.getBoundingClientRect();
+    if (card.top < box.top) viewport.scrollTop += card.top - box.top;
+    else if (card.bottom > box.bottom) viewport.scrollTop += card.bottom - box.bottom;
+  }
+
+  const resized = new ResizeObserver(fit);
+
+  function scan() {
+    const found = document.querySelector(VIEWPORT);
+    if (found !== viewport) {
+      resized.disconnect();
+      viewport = found;
+      revealed = null;
+      if (!viewport) return;
+      resized.observe(viewport.firstElementChild);
+      fit();
+    }
+    // Once for each current episode, so that it doesn't undo the viewer's scrolling.
+    const current = viewport?.querySelector('[aria-current="true"]')?.closest(".embla__slide")?.dataset.episode;
+    if (!current || current === revealed) return;
+    revealed = current;
+    fit();
+    revealCurrent();
+  }
+
+  // Silo's carousel turns a drag into sideways scrolling and drops the click after it.
+  for (const type of ["mousedown", "touchstart"]) {
+    document.addEventListener(type, (event) => event.target.closest?.(VIEWPORT) && event.stopPropagation(), {
+      capture: true,
+      passive: true,
+    });
+  }
+  // Silo's button for the next episode to watch scrolls its row to it.
+  document.addEventListener("click", (event) => {
+    const section = event.target.closest?.("button")?.closest(".episode-detail-navigation");
+    if (section && !event.target.closest(VIEWPORT)) setTimeout(revealCurrent, 100);
+  });
+
+  const start = () => {
+    webFrame.insertCSS(CSS_TEXT);
+    new MutationObserver(scan).observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-current"],
+    });
     scan();
   };
   if (document.body) start();
