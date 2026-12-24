@@ -26,7 +26,7 @@ server ships them. On top of that it adds what a browser tab can't:
 - **HDR.** On a Wayland desktop such as KDE Plasma, HDR videos are shown in HDR when the screen has HDR turned on.
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
-- **Episodes in rows.** A season's episodes fill the window's width, three rows high, and the rest scroll down.
+- **Episodes in rows.** A season's episodes are five across and three rows high, and the rest scroll down. Small windows fit fewer across.
 - **Zephyr's version in Silo's admin panel**, at the foot of the sidebar under the server's build.
 - **No screen blanking** while something is playing.
 - **Tray icon** with show/hide, server switching and *Close to Tray*.

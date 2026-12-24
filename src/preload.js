@@ -581,18 +581,29 @@ function makeBackGoBack() {
 
 // ── Episodes in rows ────────────────────────────────────────────────────────
 // Silo lists a season's episodes in one row that scrolls sideways. In Zephyr
-// they fill the window's width, three rows high, and the rest scroll down.
+// they are five across, three rows high, and the rest scroll down. Smaller
+// windows get three, two or one across.
 function showEpisodesInRows() {
   const ROWS = 3;
   // The season tabs are a carousel too, further inside.
   const VIEWPORT = ".episode-detail-navigation > .embla__viewport";
   const LIST = `${VIEWPORT} > .embla__container`;
   const CSS_TEXT = `
-    ${VIEWPORT} { overflow: hidden auto; scrollbar-width: thin; }
+    /* Starts where the show's title does (Silo's .page-shell-wide) and is wide enough for five. */
+    @media (min-width: 1280px) {
+      .episode-detail-navigation:has(> .embla__viewport) {
+        width: auto; max-width: 1744px;
+        margin-inline: max(0px, (100% - 1520px) / 2) 0; padding-inline: 52px 40px;
+      }
+    }
+    ${VIEWPORT} { overflow: hidden auto; scrollbar-width: thin; container-type: inline-size; }
     ${LIST} {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+      display: grid; grid-template-columns: minmax(0, 1fr);
       transform: none !important; cursor: auto;
     }
+    @container (min-width: 34rem) { ${LIST} { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @container (min-width: 48rem) { ${LIST} { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @container (min-width: 70rem) { ${LIST} { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
     ${LIST} > .embla__slide { width: auto; min-width: 0; transform: none !important; }
     /* The arrows that move the row sideways. */
     .episode-detail-navigation:has(> .embla__viewport) > :first-child > .ms-auto > .hidden.gap-2 { display: none !important; }
