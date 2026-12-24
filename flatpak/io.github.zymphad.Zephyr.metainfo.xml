@@ -46,6 +46,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.3.3" date="2026-12-24">
+      <description>
+        <p>mpv's keyboard controls work during playback. The admin panel has an mpv page where you can edit mpv.conf and see the list of keys. Videos with English and another audio language show a Dual Audio badge. A season's episodes are five across.</p>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-12-24">
       <description>
         <p>A season's episodes are listed in three rows that fill the width of the window, and the rest scroll down.</p>
