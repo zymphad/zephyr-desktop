@@ -40,6 +40,7 @@ if (location.protocol === "file:") {
   addMpvToAdmin();
   makeBackGoBack();
   showEpisodesInRows();
+  markDualAudio();
   if (window.top === window && ipcRenderer.sendSync("mpv:enabled")) playWithMpv();
 }
 
@@ -681,4 +682,149 @@ function showEpisodesInRows() {
   };
   if (document.body) start();
   else window.addEventListener("DOMContentLoaded", start, { once: true });
+}
+
+// ── Dual Audio ──────────────────────────────────────────────────────────────
+// Silo's cards show badges such as 1080P and HDR in their corner. Zephyr adds
+// "Dual Audio" below them when a video has English and another language. Silo
+// tells each card only that there are two languages or more, so for those
+// cards Zephyr asks the server for the video's audio tracks.
+function markDualAudio() {
+  // Runs in the page's own world, where React's data and Silo's requests are.
+  const install = () => {
+    const MARK = "data-zephyr-dual-audio";
+    const AT_ONCE = 4;
+    const known = new Map(); // item id: true, false, or null while asking
+    const waiting = [];
+    let asking = 0;
+    let headers = null;
+
+    // The server wants the headers that Silo signs its own requests with.
+    const fetch = window.fetch;
+    window.fetch = function (input, init) {
+      const sent = init?.headers;
+      if (sent?.Authorization && new URL(input?.url || input, location.href).origin === location.origin) {
+        const first = !headers;
+        if (headers && headers["X-Profile-Id"] !== sent["X-Profile-Id"]) known.clear();
+        headers = {};
+        for (const name of ["Authorization", "X-Profile-Id", "X-Profile-Token"]) if (sent[name]) headers[name] = sent[name];
+        if (first) scanSoon();
+      }
+      return fetch.apply(this, arguments);
+    };
+
+    const isDual = (version) => {
+      const languages = (version.audio_tracks || [])
+        .filter((track) => !/commentary/i.test(`${track.title} ${track.embedded_title}`))
+        .map((track) => String(track.language || "").trim().toLowerCase().split(/[-_]/)[0])
+        .filter((language) => language && !["und", "zxx", "mis", "mul"].includes(language));
+      const english = (language) => language === "en" || language === "eng" || language === "english";
+      return languages.some(english) && !languages.every(english);
+    };
+
+    async function items(path) {
+      const res = await fetch(`/api/v2/catalog/${path}`, { headers });
+      if (res.status === 404) return [];
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()).items || [];
+    }
+
+    const hasDual = async (id) => (await items(`items/${encodeURIComponent(id)}/versions`)).some(isDual);
+
+    /** A show counts when the next episode does, or else the first one with several languages. */
+    async function lookUp({ id, type, next }) {
+      if (type !== "series") return hasDual(next || id);
+      if (next && (await hasDual(next))) return true;
+      const show = `series/${encodeURIComponent(id)}/seasons`;
+      for (const season of await items(show)) {
+        const episodes = await items(`${show}/${season.season_number}/episodes`);
+        const several = episodes.find((episode) => episode.overlay_summary?.multi_audio);
+        if (several) return hasDual(several.content_id);
+      }
+      return false;
+    }
+
+    function ask() {
+      while (headers && asking < AT_ONCE && waiting.length) {
+        const video = waiting.shift();
+        asking++;
+        lookUp(video)
+          .then((dual) => known.set(video.id, dual))
+          // Tried again later, for example with a renewed sign-in.
+          .catch(() => setTimeout(() => known.delete(video.id), 30000))
+          .finally(() => {
+            asking--;
+            ask();
+            scanSoon();
+          });
+      }
+    }
+
+    /** The video that a card's badges are about, if it has several audio languages. */
+    function videoOf(layer) {
+      const key = Object.keys(layer).find((k) => k.startsWith("__reactFiber$"));
+      let several = false;
+      for (let fiber = key && layer[key], up = 0; fiber && up < 40; fiber = fiber.return, up++) {
+        const props = fiber.memoizedProps;
+        if (!props) continue;
+        if (props.data && "multi_audio" in props.data) {
+          if (!props.data.multi_audio) return null;
+          several = true;
+        }
+        const item = props.sectionItem || props.item || props.episode;
+        if (several && item?.content_id) return { id: item.content_id, type: item.type, next: item.play_content_id };
+      }
+      return null;
+    }
+
+    function show(layer) {
+      const like = layer.querySelector('[data-overlay-edge="top"] [data-overlay-badge]') || layer.querySelector("[data-overlay-badge]");
+      if (!like) return;
+      const badge = like.cloneNode(false);
+      for (const name of badge.getAttributeNames()) if (name.startsWith("data-")) badge.removeAttribute(name);
+      badge.setAttribute(MARK, "");
+      const text = document.createElement("span");
+      text.className = "truncate";
+      text.textContent = "Dual Audio";
+      badge.append(text);
+      like.parentElement.append(badge);
+    }
+
+    function scan() {
+      for (const layer of document.querySelectorAll("[data-card-overlays]")) {
+        const video = videoOf(layer);
+        const id = video?.id;
+        const mark = layer.querySelector(`[${MARK}]`);
+        if (!id || !known.get(id)) {
+          mark?.remove();
+          if (id && !known.has(id)) {
+            known.set(id, null);
+            waiting.push(video);
+          }
+        } else if (!mark) show(layer);
+        else if (mark.nextElementSibling) mark.parentElement.append(mark); // Silo added a badge after it
+      }
+      ask();
+    }
+
+    let timer = null;
+    function scanSoon() {
+      timer ??= setTimeout(() => {
+        timer = null;
+        scan();
+      }, 100);
+    }
+
+    const start = () => {
+      new MutationObserver(scanSoon).observe(document.body, { childList: true, subtree: true });
+      scanSoon();
+    };
+    if (document.body) start();
+    else window.addEventListener("DOMContentLoaded", start, { once: true });
+  };
+  try {
+    contextBridge.executeInMainWorld({ func: install });
+  } catch (err) {
+    console.warn("[zephyr] couldn't set up the Dual Audio badge:", err);
+  }
 }
