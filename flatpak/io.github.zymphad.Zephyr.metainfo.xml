@@ -48,7 +48,7 @@
   <releases>
     <release version="0.3.4" date="2026-12-25">
       <description>
-        <p>The Silo app on your phone can control Zephyr like a Silo TV: turn it on in the admin panel under Zephyr, Remote control. The phone can use its own profile. In batch rename, a typed Season or Start now replaces the numbers in the file names. Episode and season pages have a Series Page button next to Back. The Dual Audio badge has a switch in the admin panel, with the other media info badges under Appearance, and no longer disappears when the sign-in is renewed.</p>
+        <p>The Silo app on your phone can control Zephyr like a Silo TV: turn it on in the admin panel under Zephyr, Remote control. The phone can use its own profile. In batch rename, a typed Season or Start now replaces the numbers in the file names. Episode and season pages have a Series Page button next to Back. The Dual Audio badge has a switch in the admin panel, with the other media info badges under Appearance, and no longer disappears when the sign-in is renewed. The menu on posters has Add to Collection.</p>
       </description>
     </release>
     <release version="0.3.3" date="2026-12-24">

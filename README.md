@@ -30,6 +30,8 @@ server ships them. On top of that it adds what a browser tab can't:
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
 - **Episodes in rows.** A season's episodes are five across and three rows high, and the rest scroll down. Small windows fit fewer across.
+- **Add to Collection on posters.** The **⋮** menu on posters has it too, in the library and elsewhere, not only
+  on a title's own page.
 - **Series Page button.** The pages of an episode and of a season lead straight back to the series.
 - **Dual Audio badge.** Posters and episodes with both English and another audio language say so below
   their other badges. Switch it on or off in the admin panel under *Appearance*, after *Multi-Audio* in

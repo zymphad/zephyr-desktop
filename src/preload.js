@@ -36,6 +36,7 @@ if (location.protocol === "file:") {
 } else if (location.protocol === "https:" || location.protocol === "http:") {
   if (ipcRenderer.sendSync("silo:compatiblePlayback")) guardPlaybackCapabilities();
   addOpenFileSource();
+  addToCollectionMenu();
   addVersionToAdmin();
   addZephyrToAdmin();
   makeBackGoBack();
@@ -304,6 +305,231 @@ function addOpenFileSource() {
   };
   if (document.body) start();
   else window.addEventListener("DOMContentLoaded", start, { once: true });
+}
+
+// ── Add to Collection ───────────────────────────────────────────────────────
+// Silo offers it only on a title's own page. Zephyr adds it to the ⋮ menu on
+// posters too, in the library and everywhere else, after "Add to Watchlist".
+// The window it opens does what Silo's does: a tick saves at once.
+function addToCollectionMenu() {
+  // Runs in the page's own world, where React's data and Silo's requests are.
+  const install = () => {
+    const MARK = "data-zephyr-collection";
+    const ICON =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>';
+    const CSS_TEXT = `
+      dialog {
+        box-sizing: border-box; width: min(32.5rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); margin: auto; padding: 1.5rem;
+        overflow: auto; color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: 1rem;
+        font: 0.875rem/1.5 inherit;
+      }
+      dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+      h2 { margin: 0; font-size: 1.125rem; font-weight: 600; }
+      p { margin: 0; color: var(--muted-foreground); }
+      .title { margin-top: 0.125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      ul { margin: 1rem 0; padding: 0.375rem; max-height: 17.5rem; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: 1rem; }
+      ul:empty { display: none; }
+      label { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.75rem; border-radius: 0.75rem; cursor: pointer; }
+      label:hover { background: var(--accent); }
+      label > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+      label > span:last-of-type { flex: none; font-size: 0.8125rem; color: var(--muted-foreground); }
+      input[type="checkbox"] { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--primary); }
+      form { display: flex; gap: 0.5rem; margin-top: 1rem; }
+      input[type="text"] {
+        flex: 1; min-width: 0; padding: 0.5rem 0.75rem; font: inherit; color: inherit;
+        background: var(--background); border: 1px solid var(--border); border-radius: 0.625rem;
+      }
+      button { padding: 0.5rem 1rem; font: inherit; font-weight: 600; color: inherit; background: none; border: 1px solid var(--border); border-radius: 0.625rem; cursor: pointer; }
+      button.main { color: var(--primary-foreground); background: var(--primary); border-color: transparent; }
+      button:disabled { opacity: 0.45; cursor: default; }
+      :is(input, button):focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+      footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; }
+      .problem { color: var(--destructive, #f87171); }
+    `;
+
+    // The server wants the headers that Silo signs its own requests with.
+    let headers = null;
+    const fetch = window.fetch;
+    window.fetch = function (input, init) {
+      const sent = init?.headers;
+      if (sent?.Authorization && sent["X-Profile-Id"] && new URL(input?.url || input, location.href).origin === location.origin) {
+        headers = {};
+        for (const name of ["Authorization", "X-Profile-Id", "X-Profile-Token"]) if (sent[name]) headers[name] = sent[name];
+      }
+      return fetch.apply(this, arguments);
+    };
+
+    /** Reads `pick(props, fiber)` from the nearest React component around an element that has it. */
+    function fromReact(element, pick) {
+      const key = Object.keys(element).find((k) => k.startsWith("__reactFiber$"));
+      for (let fiber = key && element[key]; fiber; fiber = fiber.return) {
+        const found = pick(fiber.memoizedProps || {}, fiber);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    async function request(queries, method, path, body) {
+      const send = () =>
+        fetch(`/api/v2/collections${path}`, {
+          method,
+          headers: { ...headers, ...(body && { "Content-Type": "application/json" }) },
+          body: body && JSON.stringify(body),
+        });
+      let res = await send();
+      if (res.status === 401) {
+        // The sign-in ran out. Silo renews it for its own next request.
+        await queries?.refetchQueries({ type: "active" });
+        res = await send();
+      }
+      const answer = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(answer?.detail || answer?.title || `the server answered ${res.status}`);
+      return answer;
+    }
+
+    const make = (tag, properties = {}, ...children) => {
+      const node = Object.assign(document.createElement(tag), properties);
+      node.append(...children);
+      return node;
+    };
+
+    function openDialog({ id, title }, queries) {
+      const ask = (...args) => request(queries, ...args);
+      const item = encodeURIComponent(id);
+      const host = make("div");
+      const status = make("p", { textContent: "Loading your collections…" });
+      status.setAttribute("role", "status");
+      const list = make("ul");
+      const name = make("input", { type: "text", placeholder: "New collection", ariaLabel: "Name of a new collection", autocomplete: "off", maxLength: 200 });
+      const create = make("button", { type: "submit", textContent: "Create and add", disabled: true });
+      const form = make("form", {}, name, create);
+      const done = make("button", { type: "button", className: "main", textContent: "Done" });
+      const dialog = make("dialog", { ariaLabel: "Add to a collection" },
+        make("h2", { textContent: "Add to a collection" }), make("p", { className: "title", textContent: title }),
+        list, form, make("footer", {}, status, done));
+      host.attachShadow({ mode: "closed" }).append(make("style", { textContent: CSS_TEXT }), dialog);
+
+      const say = (text, problem = false) => {
+        status.textContent = text;
+        status.className = problem ? "problem" : "";
+      };
+      const count = () => {
+        const ticked = list.querySelectorAll(":checked").length;
+        say(!list.childElementCount ? "You have no collections yet." : ticked ? `In ${ticked} collection${ticked === 1 ? "" : "s"}` : "Not in any collection");
+      };
+      const changed = () => queries?.invalidateQueries({ queryKey: ["collections"] }); // Silo's own lists
+
+      function addRow(collection, first) {
+        const box = make("input", { type: "checkbox", checked: !!collection.contains });
+        let size = collection.item_count || 0;
+        const titles = make("span");
+        const showSize = () => {
+          titles.textContent = `${size} title${size === 1 ? "" : "s"}`;
+        };
+        showSize();
+        box.addEventListener("change", async () => {
+          const add = box.checked;
+          box.disabled = true;
+          try {
+            await ask(add ? "PUT" : "DELETE", `/${encodeURIComponent(collection.id)}/items/${item}`, add ? { position: 0 } : undefined);
+            size = Math.max(0, size + (add ? 1 : -1));
+            showSize();
+            count();
+            changed();
+          } catch (err) {
+            box.checked = !add;
+            say(`Couldn't ${add ? "add it to" : "remove it from"} ${collection.name}: ${err.message}`, true);
+          }
+          box.disabled = false;
+          box.focus();
+        });
+        const row = make("li", {}, make("label", {}, box, make("span", { textContent: collection.name }), titles));
+        if (first) list.prepend(row);
+        else list.append(row);
+        return box;
+      }
+
+      name.addEventListener("input", () => {
+        create.disabled = !name.value.trim();
+      });
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const wanted = name.value.trim();
+        if (!wanted || create.disabled) return;
+        create.disabled = true;
+        try {
+          const made = await ask("POST", "", { name: wanted, collection_type: "manual" });
+          name.value = "";
+          const box = addRow(made, true);
+          box.click(); // adds the title as a tick does
+        } catch (err) {
+          say(`Couldn't make the collection: ${err.message}`, true);
+          create.disabled = false;
+        }
+      });
+      done.addEventListener("click", () => dialog.close());
+      dialog.addEventListener("click", (event) => event.target === dialog && dialog.close()); // the backdrop, or the edge
+      dialog.addEventListener("close", () => host.remove());
+      dialog.addEventListener("keydown", (event) => event.stopPropagation()); // Silo's own shortcuts
+
+      document.body.append(host);
+      dialog.showModal();
+      ask("GET", `?contains_item=${item}`).then(
+        ({ items }) => {
+          // As in Silo: only your own, and not the ones that fill themselves.
+          for (const collection of items) {
+            if (collection.collection_type === "manual" && collection.creator_profile_id === headers["X-Profile-Id"]) addRow(collection);
+          }
+          count();
+        },
+        (err) => say(`Couldn't load your collections: ${err.message}`, true),
+      );
+    }
+
+    /** The menu's own entry of this name, whatever the language. */
+    const entry = (menu, key) =>
+      [...menu.querySelectorAll('[role="menuitem"]')].find((el) => !el.hasAttribute(MARK) && fromReact(el, (props, fiber) => props.role === "menu" ? "none" : fiber.key) === key);
+
+    function scan() {
+      for (const menu of document.querySelectorAll('[data-slot="dropdown-menu-content"][role="menu"]')) {
+        if (menu.querySelector(`[${MARK}]`)) continue;
+        // Silo shows these for titles of the library, and not for seasons and episodes.
+        const after = entry(menu, "toggleWatchlist") || entry(menu, "toggleFavorite");
+        if (!after) continue;
+        const title = fromReact(after, (props) => props.contentId && props.mediaType && { id: props.contentId, type: props.mediaType, title: props.itemTitle });
+        if (!title || title.type === "season" || title.type === "episode") continue;
+        const queries = fromReact(after, (props) => props.client?.invalidateQueries && props.client);
+        const button = make("button", { type: "button", className: after.className, tabIndex: -1 });
+        button.setAttribute("role", "menuitem");
+        button.setAttribute(MARK, "");
+        button.innerHTML = ICON;
+        button.append("Add to Collection");
+        button.style.width = "100%";
+        button.addEventListener("pointermove", () => button.focus({ preventScroll: true }));
+        button.addEventListener("pointerleave", () => menu.focus({ preventScroll: true }));
+        button.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          // Close Silo's menu the way it closes itself on Escape.
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          setTimeout(() => openDialog(title, queries), 50);
+        });
+        after.after(button);
+      }
+    }
+
+    const start = () => {
+      new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+      scan();
+    };
+    if (document.body) start();
+    else window.addEventListener("DOMContentLoaded", start, { once: true });
+  };
+  try {
+    contextBridge.executeInMainWorld({ func: install });
+  } catch (err) {
+    console.warn("[zephyr] couldn't add Add to Collection:", err);
+  }
 }
 
 // ── Version in the admin panel ──────────────────────────────────────────────
