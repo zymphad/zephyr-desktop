@@ -763,22 +763,27 @@ function markDualAudio() {
   // Runs in the page's own world, where React's data and Silo's requests are.
   const install = () => {
     const MARK = "data-zephyr-dual-audio";
+    const SWITCH = "data-zephyr-dual-audio-switch";
+    const SETTING = "zephyr.dualAudioBadge"; // "off", or missing for on
     const AT_ONCE = 4;
     const known = new Map(); // item id: true, false, or null while asking
     const waiting = [];
     let asking = 0;
     let headers = null;
+    let expired = null; // the Authorization that the server no longer takes
 
     // The server wants the headers that Silo signs its own requests with.
     const fetch = window.fetch;
     window.fetch = function (input, init) {
       const sent = init?.headers;
       if (sent?.Authorization && new URL(input?.url || input, location.href).origin === location.origin) {
-        const first = !headers;
-        if (headers && headers["X-Profile-Id"] !== sent["X-Profile-Id"]) known.clear();
-        headers = {};
-        for (const name of ["Authorization", "X-Profile-Id", "X-Profile-Token"]) if (sent[name]) headers[name] = sent[name];
-        if (first) scanSoon();
+        // Without a profile, the server would turn the lookups down.
+        if (sent["X-Profile-Id"] || !headers?.["X-Profile-Id"]) {
+          const renewed = headers?.Authorization !== sent.Authorization;
+          headers = {};
+          for (const name of ["Authorization", "X-Profile-Id", "X-Profile-Token"]) if (sent[name]) headers[name] = sent[name];
+          if (renewed) scanSoon();
+        }
       }
       return fetch.apply(this, arguments);
     };
@@ -792,9 +797,16 @@ function markDualAudio() {
       return languages.some(english) && !languages.every(english);
     };
 
+    class SignInExpired extends Error {}
+
     async function items(path) {
-      const res = await fetch(`/api/v2/catalog/${path}`, { headers });
+      const signed = headers;
+      const res = await fetch(`/api/v2/catalog/${path}`, { headers: signed });
       if (res.status === 404) return [];
+      if (res.status === 401) {
+        expired = signed.Authorization;
+        throw new SignInExpired();
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()).items || [];
     }
@@ -815,13 +827,19 @@ function markDualAudio() {
     }
 
     function ask() {
-      while (headers && asking < AT_ONCE && waiting.length) {
+      while (headers && headers.Authorization !== expired && asking < AT_ONCE && waiting.length) {
         const video = waiting.shift();
         asking++;
         lookUp(video)
           .then((dual) => known.set(video.id, dual))
-          // Tried again later, for example with a renewed sign-in.
-          .catch(() => setTimeout(() => known.delete(video.id), 30000))
+          .catch((err) => {
+            // Asked again once Silo has renewed the sign-in, or else later.
+            if (err instanceof SignInExpired) return void waiting.push(video);
+            setTimeout(() => {
+              known.delete(video.id);
+              scanSoon();
+            }, 30000);
+          })
           .finally(() => {
             asking--;
             ask();
@@ -860,7 +878,50 @@ function markDualAudio() {
       like.parentElement.append(badge);
     }
 
+    const isOn = () => localStorage.getItem(SETTING) !== "off";
+
+    /** Puts a row after Multi-Audio in the admin panel's list of badges (Appearance). */
+    function addSwitch() {
+      if (!location.pathname.startsWith("/admin") || document.querySelector(`[${SWITCH}]`)) return;
+      const like = [...document.querySelectorAll(".settings-field-row")].find((row) => {
+        const key = Object.keys(row).find((k) => k.startsWith("__reactFiber$"));
+        for (let fiber = key && row[key], up = 0; fiber && up < 4; fiber = fiber.return, up++) {
+          if (fiber.key === "multi_audio") return true;
+        }
+        return false;
+      });
+      if (!like?.querySelector('[role="switch"]')) return;
+
+      const row = like.cloneNode(true);
+      row.setAttribute(SWITCH, "");
+      const label = row.querySelector("label");
+      const about = row.querySelector("p");
+      if (label) label.textContent = "Dual Audio";
+      if (about) about.textContent = "Shown when the file has both English and foreign audio. Added by Zephyr: applies at once, on this computer.";
+      const toggle = row.querySelector('[role="switch"]');
+      toggle.setAttribute("aria-label", "Show Dual Audio");
+      toggle.parentElement.replaceChildren(toggle); // it has no position or image to choose
+      const paint = () => {
+        const state = isOn() ? "checked" : "unchecked";
+        toggle.setAttribute("aria-checked", String(isOn()));
+        for (const el of [toggle, ...toggle.children]) el.setAttribute("data-state", state);
+      };
+      toggle.addEventListener("click", () => {
+        if (isOn()) localStorage.setItem(SETTING, "off");
+        else localStorage.removeItem(SETTING);
+        paint();
+        scanSoon();
+      });
+      paint();
+      like.after(row);
+    }
+
     function scan() {
+      addSwitch();
+      if (!isOn()) {
+        for (const mark of document.querySelectorAll(`[${MARK}]`)) mark.remove();
+        return;
+      }
       for (const layer of document.querySelectorAll("[data-card-overlays]")) {
         const video = videoOf(layer);
         const id = video?.id;

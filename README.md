@@ -29,7 +29,8 @@ server ships them. On top of that it adds what a browser tab can't:
 - **Episodes in rows.** A season's episodes are five across and three rows high, and the rest scroll down. Small windows fit fewer across.
 - **Series Page button.** The pages of an episode and of a season lead straight back to the series.
 - **Dual Audio badge.** Posters and episodes with both English and another audio language say so below
-  their other badges.
+  their other badges. Switch it on or off in the admin panel under *Appearance*, after *Multi-Audio* in
+  the list of badges.
 - **Zephyr's version in Silo's admin panel**, at the foot of the sidebar under the server's build.
 - **No screen blanking** while something is playing.
 - **Tray icon** with show/hide, server switching and *Close to Tray*.
