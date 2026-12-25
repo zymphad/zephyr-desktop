@@ -20,6 +20,9 @@ const DEFAULTS = {
   mpvPlayer: true,
   // Send HDR videos to the screen as HDR when it has HDR turned on.
   hdrOutput: true,
+  // Let Silo's phone app control Zephyr (see docs/remote-control.md). The name
+  // is what phones show, and the id is made when this is first turned on.
+  remoteControl: { enabled: false, name: null, id: null },
   window: { width: 1440, height: 900, maximized: false },
   // File manager: Silo API key (encrypted when the keyring allows), the
   // NAS-folder-to-Silo-path mappings used for rescans, and the last folder.
@@ -37,6 +40,7 @@ class Store {
         ...raw,
         window: { ...DEFAULTS.window, ...(raw.window || {}) },
         files: { ...DEFAULTS.files, ...(raw.files || {}) },
+        remoteControl: { ...DEFAULTS.remoteControl, ...(raw.remoteControl || {}) },
       };
       if (!Array.isArray(this.data.servers)) this.data.servers = [];
     } catch {

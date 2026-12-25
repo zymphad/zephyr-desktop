@@ -37,7 +37,7 @@ if (location.protocol === "file:") {
   if (ipcRenderer.sendSync("silo:compatiblePlayback")) guardPlaybackCapabilities();
   addOpenFileSource();
   addVersionToAdmin();
-  addMpvToAdmin();
+  addZephyrToAdmin();
   makeBackGoBack();
   addSeriesPageButton();
   showEpisodesInRows();
@@ -337,22 +337,24 @@ function addVersionToAdmin() {
   else window.addEventListener("DOMContentLoaded", start, { once: true });
 }
 
-// ── mpv in the admin panel ──────────────────────────────────────────────────
-// An "mpv" entry at the end of Silo's admin sidebar opens a page of Zephyr's
-// own in place of Silo's: the user's mpv.conf and a list of mpv's keys. It sits
-// in a closed shadow root, so that the server's page can't read or fill it in.
-function addMpvToAdmin() {
-  const ITEM = "data-zephyr-mpv-item";
-  const OPEN = "zephyrMpv"; // <html data-zephyr-mpv> while the page shows
+// ── Zephyr in the admin panel ───────────────────────────────────────────────
+// Entries at the end of Silo's admin sidebar open pages of Zephyr's own in
+// place of Silo's: the user's mpv.conf with a list of mpv's keys, and the
+// remote control. They sit in closed shadow roots, so that the server's page
+// can't read them or fill them in.
+function addZephyrToAdmin() {
+  const ITEM = "data-zephyr-item";
+  const OPEN = "zephyrPage"; // <html data-zephyr-page="mpv"> while that page shows
   const PAGE_CSS = `
-    html[data-zephyr-mpv] #main-content > :not([data-zephyr-mpv-page]) { display: none !important; }
-    html[data-zephyr-mpv] aside[data-layout] nav [aria-current="page"]:not([${ITEM}]) {
+    html[data-zephyr-page] #main-content > :not([data-zephyr-host]) { display: none !important; }
+    html[data-zephyr-page] aside[data-layout] nav [aria-current="page"]:not([${ITEM}]) {
       background: none !important; color: var(--muted-foreground) !important;
     }
-    html[data-zephyr-mpv] aside[data-layout] nav [aria-current="page"]:not([${ITEM}]) > .absolute { display: none !important; }
+    html[data-zephyr-page] aside[data-layout] nav [aria-current="page"]:not([${ITEM}]) > .absolute { display: none !important; }
     [${ITEM}][aria-current="page"] { background: var(--accent) !important; color: var(--primary) !important; }
   `;
-  const ICON = '<path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>';
+  const MPV_ICON = '<path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>';
+  const REMOTE_ICON = '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>';
   const EXAMPLE = [
     "# One option per line, for example:", "", "# Sharper scaling, for a strong graphics card", "profile=high-quality", "",
     "# Smoother motion", "video-sync=display-resample", "interpolation=yes", "", "# Subtitles further from the bottom edge", "sub-margin-y=60",
@@ -369,7 +371,7 @@ function addMpvToAdmin() {
       color: inherit; background: var(--background); border: 1px solid var(--border); border-radius: 0.625rem; line-height: 1.6; tab-size: 4;
     }
     textarea::placeholder { color: var(--muted-foreground); opacity: 0.6; }
-    :is(textarea, button, summary, a):focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+    :is(textarea, input, button, summary, a):focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
     .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 1rem; }
     button {
       padding: 0.5rem 1rem; border: 1px solid var(--border); border-radius: 0.625rem; font: inherit; font-weight: 600; cursor: pointer;
@@ -378,6 +380,23 @@ function addMpvToAdmin() {
     button.main { color: var(--primary-foreground); background: var(--primary); border-color: transparent; }
     button:disabled { opacity: 0.45; cursor: default; }
     .status { color: var(--muted-foreground); }
+    .setting { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .setting + .setting { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+    [role="switch"] {
+      position: relative; flex: none; width: 2.75rem; height: 1.5rem; padding: 0; border-radius: 1rem; background: color-mix(in srgb, var(--foreground) 22%, transparent);
+    }
+    [role="switch"]::after {
+      content: ""; position: absolute; top: 50%; left: 0.1875rem; width: 1rem; height: 1rem; border-radius: 50%;
+      background: var(--foreground); transform: translateY(-50%); transition: left 120ms;
+    }
+    [role="switch"][aria-checked="true"] { background: var(--primary); }
+    [role="switch"][aria-checked="true"]::after { left: 1.4375rem; background: var(--primary-foreground); }
+    input {
+      box-sizing: border-box; width: 18rem; max-width: 100%; padding: 0.5rem 0.75rem; font: inherit; color: inherit;
+      background: var(--background); border: 1px solid var(--border); border-radius: 0.625rem;
+    }
+    form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; }
+    pre { margin: 0.75rem 0 0; padding: 0.75rem; overflow-x: auto; background: var(--background); border: 1px solid var(--border); border-radius: 0.625rem; user-select: all; }
     ul { margin: 0.75rem 0 0; padding-left: 1.25rem; }
     ul:empty { display: none; }
     a { color: inherit; }
@@ -399,10 +418,14 @@ function addMpvToAdmin() {
     return node;
   };
 
-  function buildPage(config) {
+  function makeHost() {
     const host = make("div");
-    host.setAttribute("data-zephyr-mpv-page", "");
-    const root = host.attachShadow({ mode: "closed" });
+    host.setAttribute("data-zephyr-host", "");
+    return { host, root: host.attachShadow({ mode: "closed" }) };
+  }
+
+  function buildMpvPage(config) {
+    const { host, root } = makeHost();
 
     let saved = config.text;
     const editor = make("textarea", { value: saved, placeholder: EXAMPLE, spellcheck: false, autocomplete: "off", ariaLabel: "mpv.conf" });
@@ -484,25 +507,119 @@ function addMpvToAdmin() {
     return host;
   }
 
-  let page = null;
-  const items = () => document.querySelectorAll(`[${ITEM}]`);
+  function buildRemotePage(first) {
+    const { host, root } = makeHost();
+    let config = first;
 
-  async function open() {
-    const config = page ? null : await ipcRenderer.invoke("mpv:config");
-    if (config) page ??= buildPage(config); // kept, with any unsaved text
+    const toggle = make("button", { type: "button", role: "switch", ariaLabel: "Let phones control Zephyr" });
+    const status = make("p", { role: "status" });
+    const field = make("input", { type: "text", value: config.name, placeholder: config.defaultName, maxLength: 40, ariaLabel: "Name", autocomplete: "off" });
+    const rename = make("button", { type: "submit", textContent: "Save" });
+    const command = (text) => make("pre", {}, make("code", { textContent: text }));
+    const ufw = command("");
+    const firewalld = command("");
+    const describe = () => {
+      if (!config.usable) return "This needs mpv, which is off or not installed. Turn it on under Settings → Play Videos with mpv.";
+      if (config.problem) return `Couldn't start: ${config.problem}`;
+      if (!config.enabled) return "Off.";
+      if (!config.ready) return "Starting…";
+      if (config.phones.length) return `Connected: ${config.phones.join(", ")}`;
+      return `On. Phones that use the profile ${config.profile} can connect.`;
+    };
+    const show = (next) => {
+      if (!next) return;
+      const untouched = field.value === config.name;
+      config = next;
+      if (untouched) field.value = config.name;
+      toggle.setAttribute("aria-checked", String(config.enabled));
+      status.textContent = describe();
+      rename.disabled = field.value.trim() === config.name;
+      ufw.firstChild.textContent = `sudo ufw allow ${config.port}/tcp`;
+      firewalld.firstChild.textContent = `sudo firewall-cmd --permanent --add-service=mdns --add-port=${config.port}/tcp && sudo firewall-cmd --reload`;
+    };
+    const save = (change) =>
+      ipcRenderer.invoke("remote:save", change).then(show, (err) => {
+        status.textContent = `Couldn't save: ${err.message}`;
+      });
+    toggle.addEventListener("click", (event) => event.isTrusted && save({ enabled: !config.enabled }));
+    field.addEventListener("input", () => {
+      rename.disabled = field.value.trim() === config.name;
+    });
+    field.addEventListener("keydown", (event) => event.stopPropagation()); // Silo's own shortcuts
+    const form = make("form", {}, field, rename);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!event.isTrusted) return;
+      await save({ name: field.value });
+      field.value = config.name;
+      show(config);
+    });
+    ipcRenderer.on("remote:status", (_event, next) => show(next));
+    show(config);
+
+    const heading = (title, text) => make("div", {}, make("h2", { textContent: title }), ...(text ? [make("p", { textContent: text })] : []));
+    const row = (about, control) => make("div", { className: "setting" }, about, control);
+    const about = heading("Let phones control Zephyr");
+    about.append(status);
+    root.append(
+      make("style", { textContent: SHADOW_CSS }),
+      make("h1", { textContent: "Remote control" }),
+      make("p", { textContent: "Control Zephyr from the Silo app on your phone, as if it were a Silo TV. This setting is for this computer only, not for the server." }),
+      make("section", {},
+        row(about, toggle),
+        row(heading("Name", "What your phone shows in its list of TVs."), form),
+      ),
+      make("section", {},
+        make("h2", { textContent: "How to use it" }),
+        make("p", { textContent: "Connect the phone to the same home network, and use the same Silo server and the same profile in both apps. Then tap the Cast button in the Silo app and pick Zephyr. Videos you start on the phone play here, full screen, while Zephyr is open or in the tray." }),
+        make("p", { textContent: "While this is on, other people on your home network who use this Silo server can control what plays here too." }),
+      ),
+      make("section", {},
+        make("h2", { textContent: "If your phone doesn't find Zephyr or can't connect" }),
+        make("p", { textContent: "A firewall on this computer may be in the way. On CachyOS and others with ufw, run this once in a terminal:" }),
+        ufw,
+        make("p", { textContent: "On Fedora and others with firewalld:" }),
+        firewalld,
+      ),
+    );
+    return host;
+  }
+
+  const PAGES = [
+    { id: "mpv", label: "mpv", icon: MPV_ICON, channel: "mpv:config", build: buildMpvPage },
+    { id: "remote", label: "Remote control", icon: REMOTE_ICON, channel: "remote:status", build: buildRemotePage },
+  ];
+  const built = new Map(); // kept, with any unsaved text
+  const items = () => document.querySelectorAll(`[${ITEM}]`);
+  const opened = () => document.documentElement.dataset[OPEN];
+  let latest = 0;
+
+  async function open({ id, channel, build }) {
+    const turn = ++latest;
+    if (!built.has(id)) {
+      const config = await ipcRenderer.invoke(channel);
+      if (config && !built.has(id)) built.set(id, build(config));
+    }
     const main = document.getElementById("main-content");
-    if (!page || !main) return;
-    main.append(page);
-    document.documentElement.dataset[OPEN] = "";
-    for (const item of items()) item.setAttribute("aria-current", "page");
+    if (turn !== latest || !built.has(id) || !main) return;
+    for (const page of built.values()) page.remove();
+    main.append(built.get(id));
+    document.documentElement.dataset[OPEN] = id;
+    for (const item of items()) mark(item);
     scrollTo(0, 0);
   }
 
+  function mark(item) {
+    if (item.getAttribute(ITEM) === opened()) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+
   function close() {
-    if (!(OPEN in document.documentElement.dataset)) return;
+    latest++;
+    if (!opened()) return;
     delete document.documentElement.dataset[OPEN];
-    for (const item of items()) item.removeAttribute("aria-current");
-    page?.remove();
+    for (const item of items()) mark(item);
+    for (const page of built.values()) page.remove();
   }
 
   function scan() {
@@ -514,19 +631,22 @@ function addMpvToAdmin() {
       const like = group?.querySelector("li > a:not([aria-current])") || nav?.querySelector("li > a:not([aria-current])");
       if (!like?.querySelector("svg") || nav.querySelector(`[${ITEM}]`)) continue;
       const heading = make("h3", { className: group.querySelector("h3")?.className || "", textContent: "Zephyr" });
-      const icon = like.querySelector("svg").cloneNode(false);
-      icon.innerHTML = ICON;
-      const button = make("button", { type: "button", className: like.className },
-        make("span", { className: like.querySelector("svg").parentElement.className }, icon), make("span", { textContent: "mpv" }));
-      button.setAttribute(ITEM, "");
-      if (OPEN in document.documentElement.dataset) button.setAttribute("aria-current", "page");
-      button.addEventListener("click", (event) => {
-        if (!event.isTrusted) return;
-        open().catch((err) => console.error("[zephyr] couldn't open the mpv page:", err));
-        // The drawer closes as it does for Silo's own entries.
-        if (sidebar.dataset.layout === "drawer") sidebar.parentElement.querySelector(":scope > button")?.click();
+      const buttons = PAGES.map((entry) => {
+        const icon = like.querySelector("svg").cloneNode(false);
+        icon.innerHTML = entry.icon;
+        const button = make("button", { type: "button", className: like.className },
+          make("span", { className: like.querySelector("svg").parentElement.className }, icon), make("span", { textContent: entry.label }));
+        button.setAttribute(ITEM, entry.id);
+        mark(button);
+        button.addEventListener("click", (event) => {
+          if (!event.isTrusted) return;
+          open(entry).catch((err) => console.error(`[zephyr] couldn't open the ${entry.label} page:`, err));
+          // The drawer closes as it does for Silo's own entries.
+          if (sidebar.dataset.layout === "drawer") sidebar.parentElement.querySelector(":scope > button")?.click();
+        });
+        return make("li", {}, button);
       });
-      const list = make("ul", { className: group.querySelector("ul")?.className || "" }, make("li", {}, button));
+      const list = make("ul", { className: group.querySelector("ul")?.className || "" }, ...buttons);
       const section = make("div", {}, heading, list);
       section.setAttribute("role", "group");
       nav.append(section);

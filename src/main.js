@@ -26,6 +26,7 @@ const path = require("node:path");
 const { Store } = require("./store");
 const fileManager = require("./filemanager");
 const mpvPlayer = require("./mpv/player");
+const remoteReceiver = require("./remote/receiver");
 
 const APP_ID = "io.github.zymphad.Zephyr";
 const APP_NAME = "Zephyr";
@@ -70,6 +71,8 @@ let wakeLock = null;
 let files = null;
 /** @type {{ enabled: () => boolean, available: () => boolean, isPlaying: () => boolean, stop: () => void } | null} */
 let player = null;
+/** @type {{ stop: () => void } | null} */
+let remote = null;
 
 // ── Server address handling ────────────────────────────────────────────────
 
@@ -569,6 +572,7 @@ app.on("second-instance", (_event, argv) => {
 });
 app.on("before-quit", () => {
   quitting = true;
+  remote?.stop();
 });
 app.on("window-all-closed", () => {
   if (!tray || quitting) app.quit();
@@ -584,6 +588,13 @@ app.whenReady().then(() => {
 
   player = mpvPlayer.register({
     store,
+    getMainWindow: () => win,
+    getServer: () => currentServer,
+  });
+
+  remote = remoteReceiver.register({
+    store,
+    player,
     getMainWindow: () => win,
     getServer: () => currentServer,
   });

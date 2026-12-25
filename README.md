@@ -24,6 +24,9 @@ server ships them. On top of that it adds what a browser tab can't:
   10-bit and MKV, instead of converting it. See [how it works](docs/mpv-player.md).
   mpv's keyboard controls work, and the admin panel has an editor for `mpv.conf`.
 - **HDR.** On a Wayland desktop such as KDE Plasma, HDR videos are shown in HDR when the screen has HDR turned on.
+- **Remote control from your phone.** Turn it on in the admin panel under *Zephyr → Remote control*, and
+  the Silo app on your phone can play videos in Zephyr and control them, as with a Silo TV. The phone has
+  to be on the same network and use the same server and profile. See [how it works](docs/remote-control.md).
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
 - **Episodes in rows.** A season's episodes are five across and three rows high, and the rest scroll down. Small windows fit fewer across.
@@ -145,6 +148,8 @@ list is in the admin panel under *Zephyr → mpv → Keyboard controls*.
 - **A video doesn't play properly in mpv**: untick *Settings → Play Videos with mpv* to go back to Silo's
   own player. If only the picture is wrong, try mpv without the graphics card's decoder first: put
   `hwdec=no` in *Admin → Zephyr → mpv*.
+- **Your phone doesn't find Zephyr or can't connect**: a firewall may be in the way. With ufw, as on CachyOS,
+  run `sudo ufw allow 47815/tcp`. Guest Wi-Fi and "client isolation" in the router block it too.
 - **Silo's own player** (with mpv off, and in Watch Parties) has two settings of its own. *Compatible
   Playback on Auto* (on by default) asks the server to convert files that can play sound with no picture.
   *Hardware Video Decoding* (off by default) uses the graphics card.

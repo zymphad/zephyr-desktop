@@ -401,6 +401,167 @@ function installMpvElement(bridge) {
     }
   }
 
+  // ── The phone's remote control ────────────────────────────────────────────
+  // Questions from player.js, which speaks with src/remote. Tracks go by their
+  // place in Silo's menus.
+
+  /** What Silo's page says went wrong, if it does. */
+  function shownError() {
+    const alert = document.querySelector('.player-container [role="alert"], .hud [role="alert"]');
+    return [...(alert?.querySelectorAll("p") || [])].map((p) => p.textContent.trim()).filter(Boolean).join(" ") || null;
+  }
+
+  /** "Japanese · Commentary": the phone's list has no room for Silo's own layout. */
+  function trackName({ language, embedded_title, title, label }, fallback) {
+    let spoken = "";
+    try {
+      if (language && !/^(und|zxx|mis|mul)$/i.test(language)) spoken = new Intl.DisplayNames([navigator.language], { type: "language" }).of(language);
+    } catch {
+      spoken = language; // not a language code
+    }
+    const name = embedded_title || title || label || "";
+    if (!spoken || name.toLowerCase().includes(spoken.toLowerCase())) return name || spoken || fallback;
+    return name && name !== language ? `${spoken} · ${name}` : spoken;
+  }
+
+  function remoteState() {
+    const player = current;
+    const controls = player && readPlayer(player.element)?.controls;
+    const error = shownError();
+    if (!controls) return { isLoading: !error, error, ...(error && { title: "Couldn't play this" }) };
+    const waiting = !player.isPaused && !player.isEnded;
+    return {
+      sessionId: controls.sessionId ?? null,
+      title: controls.title || "Zephyr",
+      subtitle: controls.subtitleLabel || null,
+      isPlaying: !player.isPaused,
+      isLoading: !player.shown && !error,
+      isBuffering: !!player.shown && waiting && (player.stalled || player.isSeeking),
+      currentTime: controls.currentTime || 0,
+      duration: controls.duration > 0 ? controls.duration : 0,
+      audioTracks: controls.audioTracks.map((t, i) => ({
+        kind: "audio", trackId: i, title: trackName(t, `Audio ${i + 1}`), detail: null,
+      })),
+      subtitleTracks: controls.subtitleTracks.map((t) => ({
+        kind: "subtitle", trackId: t.index, title: trackName(t, `Subtitle ${t.index + 1}`), detail: null,
+      })),
+      selectedAudioTrackId: controls.audioTracks.length ? controls.activeAudioIndex : null,
+      selectedSubtitleTrackId: controls.activeSubtitleIndex ?? null,
+      qualityOptions: controls.qualityOptions.map((q) => ({ id: q.id, label: q.label, detail: q.sublabel || null })),
+      activeQualityId: controls.activeQualityId || "auto",
+      playbackSpeed: controls.playbackSpeed || 1,
+      videoGravity: controls.videoFit === "cover" ? "fill" : "fit",
+      supportsVideoGravity: true,
+      subtitleSyncMs: controls.subtitleDelayMs || 0,
+      supportsSubtitleDelay: true,
+      volume: controls.volume,
+      isMuted: !!controls.muted,
+      hasNextEpisode: !!controls.hasNextEpisode,
+      error,
+    };
+  }
+
+  /** Does what a button on the phone says. Gives back why not, if it can't. */
+  function remoteControl({ name, seconds, trackId, speed, volume, value, enabled, milliseconds }) {
+    const player = current;
+    const controls = player && readPlayer(player.element)?.controls;
+    if (!controls) return { error: "player_not_ready" };
+    const refused = { error: "command_failed" };
+    const isNumber = Number.isFinite;
+    switch (name) {
+      case "play":
+      case "pause":
+      case "play_pause":
+        if (name === "play_pause" || (name === "play") === player.isPaused) controls.onPlayPause();
+        return {};
+      case "seek": {
+        if (!isNumber(seconds)) return refused;
+        const to = Math.max(0, controls.duration > 0 ? Math.min(seconds, controls.duration - 1) : seconds);
+        sought = { at: performance.now(), to };
+        controls.onSeek(to);
+        return {};
+      }
+      case "select_audio_track":
+        if (!controls.audioTracks[trackId] || !controls.onAudioSelect) return refused;
+        if (trackId !== controls.activeAudioIndex) controls.onAudioSelect(trackId, controls.currentTime);
+        return {};
+      case "select_subtitle_track": {
+        const off = trackId == null || trackId < 0;
+        if (!off && !controls.subtitleTracks.some((t) => t.index === trackId)) return refused;
+        controls.onSubtitleSelect(off ? null : trackId);
+        return {};
+      }
+      case "set_playback_speed":
+        if (!isNumber(speed) || !controls.onPlaybackSpeedChange) return refused;
+        controls.onPlaybackSpeedChange(Math.min(4, Math.max(0.25, speed)));
+        return {};
+      case "set_quality":
+        if (!controls.qualityOptions.some((q) => q.id === value)) return refused;
+        if (value !== controls.activeQualityId) controls.onQualitySelect(value);
+        return {};
+      case "set_video_gravity":
+        if (value !== "fit" && value !== "fill") return refused;
+        if ((value === "fill") !== (controls.videoFit === "cover")) controls.onVideoFitToggle();
+        return {};
+      case "set_subtitle_sync_ms":
+        if (!isNumber(milliseconds)) return refused;
+        controls.onSubtitleDelayChange(milliseconds);
+        return {};
+      case "set_volume":
+        if (!isNumber(volume)) return refused;
+        controls.onVolumeChange(Math.min(1, Math.max(0, volume)));
+        return {};
+      case "set_muted":
+        controls.onMutedChange(!!enabled);
+        return {};
+      case "play_next":
+        if (!controls.hasNextEpisode || !controls.onNextEpisode) return refused;
+        controls.onNextEpisode();
+        return {};
+      default:
+        return refused;
+    }
+  }
+
+  /**
+   * The parts of a phone's request that Silo's address for the player has no
+   * room for: where to start, when that isn't where the server left off, and
+   * the subtitle track, by its place in the server's list for the file.
+   */
+  function remoteStart({ resume, subtitle, path }) {
+    const begun = performance.now();
+    const timer = setInterval(() => {
+      if (location.pathname !== path || performance.now() - begun > 60_000) return clearInterval(timer);
+      const player = current;
+      if (!player?.shown) return;
+      const controls = readPlayer(player.element)?.controls;
+      if (!controls) return;
+      clearInterval(timer);
+      if (resume > 0 && Math.abs(controls.currentTime - resume) > 15) controls.onSeek(resume);
+      if (!(subtitle >= 0)) return;
+      // The player lists the files next to the video first, then the tracks in it.
+      const tracks = catalogSubtitles(player.element, controls.mediaFileId);
+      const picked = tracks?.[subtitle];
+      if (!picked) return;
+      const index = [...tracks.filter((t) => t.external), ...tracks.filter((t) => !t.external)].indexOf(picked);
+      if (index !== controls.activeSubtitleIndex && controls.subtitleTracks.some((t) => t.index === index)) controls.onSubtitleSelect(index);
+    }, 200);
+    return {};
+  }
+
+  /** The server's list of subtitle tracks for a file, from the components above the player. */
+  function catalogSubtitles(element, fileId) {
+    let fiber = element[Object.keys(element).find((k) => k.startsWith("__reactFiber$"))];
+    for (; fiber; fiber = fiber.return) {
+      const { versions } = fiber.memoizedProps || {};
+      const version = Array.isArray(versions) && versions.find((v) => v?.file_id === fileId);
+      if (Array.isArray(version?.subtitle_tracks)) return version.subtitle_tracks;
+    }
+    return null;
+  }
+
+  const QUESTIONS = { state: remoteState, control: remoteControl, start: remoteStart };
+
   /** Follows Silo's subtitle choice for one <video> address and hands it to mpv. */
   class Subtitles {
     constructor(player) {
@@ -1111,6 +1272,14 @@ function installMpvElement(bridge) {
       else mediaKey({ action: data.key });
     } else if (type === "key") {
       runKey(data);
+    } else if (type === "ask") {
+      let answer = null;
+      try {
+        answer = QUESTIONS[data.question](data.data);
+      } catch (err) {
+        console.error("[zephyr] the remote control failed:", err);
+      }
+      bridge.send("answer", { id: data.id, answer });
     } else if (current && data.token === current.token) {
       current.receive(type, data);
     }

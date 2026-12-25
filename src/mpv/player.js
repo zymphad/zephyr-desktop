@@ -110,6 +110,10 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent, hdr }) {
 function register({ store, getMainWindow, getServer }) {
   /** @type {Playback | null} */
   let playback = null;
+  /** What the phone asked for, until the page asks to play it. */
+  let expected = null;
+  /** mpv didn't start, so Zephyr's window uses Silo's own player until it loads again. */
+  let gaveUp = false;
 
   const enabled = () => store.get("mpvPlayer") !== false && mpvUsable();
 
@@ -117,6 +121,10 @@ function register({ store, getMainWindow, getServer }) {
     constructor(request) {
       this.request = request;
       this.token = 0;
+      this.questions = new Map();
+      this.done = new Promise((resolve) => {
+        this.finished = resolve;
+      });
       this.closed = false;
       this.loaded = false;
       this.wakeLock = null;
@@ -135,7 +143,9 @@ function register({ store, getMainWindow, getServer }) {
     async start() {
       const main = getMainWindow();
       const bounds = main.getContentBounds();
-      const wasFullscreen = main.isFullScreen();
+      const wasFullscreen = main.isFullScreen() || !!this.request.fullscreen;
+      // A phone can start a video while Zephyr is only an icon in the tray.
+      this.showAfter = this.request.showAfter ?? main.isVisible();
       this.frames = path.join(fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(), `zephyr-overlay-${process.pid}-${Date.now()}`);
       this.mpv = new Mpv(
         mpvOptions({
@@ -368,6 +378,22 @@ function register({ store, getMainWindow, getServer }) {
       if (this.wc && !this.wc.isDestroyed()) this.wc.send("mpv:player", type, { ...data, token: this.token });
     }
 
+    /** Asks the page for something (`ask` in preload.js). Null when it doesn't answer. */
+    ask(question, data = {}) {
+      if (this.closed || !this.wc) return Promise.resolve(null);
+      const id = (this.asked = (this.asked || 0) + 1);
+      return new Promise((resolve) => {
+        const settle = (answer) => {
+          clearTimeout(timer);
+          this.questions.delete(id);
+          resolve(answer);
+        };
+        const timer = setTimeout(settle, 1500, null);
+        this.questions.set(id, settle);
+        this.toPage("ask", { id, question, data });
+      });
+    }
+
     onProperty(name, value) {
       const before = this.values[name];
       this.values[name] = value;
@@ -507,7 +533,7 @@ function register({ store, getMainWindow, getServer }) {
     // ── The page to mpv ─────────────────────────────────────────────────────
 
     async onPage(type, data) {
-      if (!["load", "fullscreen", "cursor", "key"].includes(type) && data.token !== this.token) return;
+      if (!["load", "fullscreen", "cursor", "key", "answer"].includes(type) && data.token !== this.token) return;
       switch (type) {
         case "load":
           return this.load(data);
@@ -538,6 +564,8 @@ function register({ store, getMainWindow, getServer }) {
           return this.mpv.set("fullscreen", !!data.on);
         case "key":
           return this.onAction(data);
+        case "answer":
+          return this.questions.get(data.id)?.(data.answer ?? null);
         case "cursor":
           return this.mpv.set("cursor-autohide", data.hidden ? "always" : "no");
       }
@@ -695,12 +723,20 @@ function register({ store, getMainWindow, getServer }) {
       this.keepAwake(false);
       const main = getMainWindow();
       if (main && !main.isDestroyed()) {
-        main.show();
-        main.focus();
+        if (failure || (!this.makingRoom && this.showAfter !== false)) {
+          main.show();
+          main.focus();
+        }
         main.webContents.send("mpv:ended");
-        if (failure) main.webContents.send("mpv:fallback", this.request.href, this.request.state);
-        else if (destination) main.webContents.send("mpv:left", destination);
+        if (failure) {
+          gaveUp = true;
+          main.webContents.once("did-navigate", () => {
+            gaveUp = false;
+          });
+          main.webContents.send("mpv:fallback", this.request.href, this.request.state);
+        } else if (destination) main.webContents.send("mpv:left", destination);
       }
+      this.finished(failure || null);
       this.mpv.close();
       fs.rm(this.frames, { force: true }, () => {});
       if (this.folder) fs.rm(this.folder, { recursive: true, force: true }, () => {});
@@ -718,11 +754,14 @@ function register({ store, getMainWindow, getServer }) {
   ipcMain.on("mpv:open", (event, request) => {
     if (event.sender !== getMainWindow()?.webContents || !getServer()) return;
     if (typeof request?.href !== "string" || !request.href.startsWith("/watch/")) return;
+    const { href, state, session: storage } = request;
+    const extra = expected?.href === href ? expected : null;
+    expected = null;
     if (playback) playback.close();
-    const mine = new Playback(request);
+    const mine = new Playback({ href, state, session: storage, fullscreen: extra?.fullscreen, showAfter: extra?.showAfter });
     playback = mine;
     event.sender.send("mpv:started");
-    mine.start().catch((err) => {
+    mine.started = mine.start().catch((err) => {
       if (mine.closed) return;
       console.error("[zephyr] couldn't start mpv:", err.message, mine.mpv?.recentLog.join(" | ") || "");
       mine.close(null, err);
@@ -754,11 +793,69 @@ function register({ store, getMainWindow, getServer }) {
 
   app.on("will-quit", () => playback?.close());
 
+  // ── For the remote control ────────────────────────────────────────────────
+
+  const contentIdOf = (href) => decodeURIComponent(new URL(href, "http://zephyr").pathname.split("/")[2] || "");
+
+  /** Plays a video as its Play button would. Throws when it can't. */
+  async function play({ href, state, start }) {
+    const main = getMainWindow();
+    if (!main || main.isDestroyed() || !enabled()) throw new Error("mpv is turned off in Zephyr.");
+    if (gaveUp) throw new Error("mpv can't start on that computer, so Zephyr can't be controlled from here.");
+    let showAfter;
+    if (playback) {
+      const previous = playback;
+      ({ showAfter } = previous);
+      previous.makingRoom = true;
+      previous.leave(); // saves its position
+      await previous.done;
+    }
+    expected = { href, fullscreen: true, showAfter };
+    const mine = expected;
+    try {
+      // The page's own way of opening the player, which playWithMpv() in
+      // src/preload.js takes over with an error that it expects.
+      const open = `(() => {
+        const idx = (history.state?.idx ?? 0) + 1;
+        try { history.pushState({ usr: ${JSON.stringify(state)}, key: Math.random().toString(36).slice(2, 10), idx }, "", ${JSON.stringify(href)}); }
+        catch (err) { if (err.name !== "DataCloneError") throw err; }
+      })()`;
+      await Promise.race([main.webContents.executeJavaScript(open), new Promise((r) => setTimeout(r, 5000))]);
+      for (let i = 0; expected === mine && i < 40; i++) await new Promise((r) => setTimeout(r, 50));
+      if (expected === mine || !playback) throw new Error("Zephyr couldn't open the player.");
+    } catch (err) {
+      if (expected === mine) expected = null;
+      if (showAfter && !playback) main.show();
+      throw err;
+    }
+    const opened = playback;
+    await Promise.race([opened.started, opened.done]);
+    if (!opened.closed) return void opened.ask("start", start);
+    if (await opened.done) throw new Error("mpv can't start on that computer.");
+  }
+
+  /** What is playing, or null. */
+  async function remoteState() {
+    const mine = playback;
+    if (!mine || mine.leaving) return null;
+    const contentId = contentIdOf(mine.lastPath || mine.request.href);
+    return { title: "Loading", isLoading: true, ...(await mine.ask("state")), contentId };
+  }
+
+  /** Does what a button on the phone says. Gives back an error code when it can't. */
+  async function control(command) {
+    if (!playback || playback.leaving) return "player_not_ready";
+    if (command.name === "stop") return void playback.leave();
+    const answer = await playback.ask("control", command);
+    return answer ? answer.error : "player_not_ready";
+  }
+
   return {
     enabled,
     available: mpvUsable,
     isPlaying: () => !!playback,
     stop: () => playback?.close(),
+    remote: { play, state: remoteState, control },
   };
 }
 
