@@ -139,7 +139,7 @@
           <div class="row">
             <label>Title <input id="r-show" type="text" placeholder="Show or movie name" /></label>
             <label class="narrow">Year <input id="r-year" type="text" inputmode="numeric" maxlength="4" placeholder="2020" /></label>
-            <label class="narrow">Season <input id="r-season" type="number" min="0" placeholder="1" /></label>
+            <label class="narrow">Season <input id="r-season" type="number" min="0" placeholder="Auto" /></label>
           </div>
           <div class="row">
             <label>TVDB ID <input id="r-tvdb" type="text" spellcheck="false" placeholder="81189" /></label>
@@ -147,7 +147,7 @@
             <label>IMDb ID <input id="r-imdb" type="text" spellcheck="false" placeholder="tt0903747" /></label>
           </div>
           <div class="row">
-            <label class="narrow">Start <input id="r-start" type="number" value="1" /></label>
+            <label class="narrow">Start <input id="r-start" type="number" min="0" placeholder="Auto" /></label>
             <label class="narrow">Step <input id="r-step" type="number" value="1" min="1" /></label>
             <label>Case
               <select id="r-casemode">
@@ -158,6 +158,7 @@
               </select>
             </label>
           </div>
+          <p id="r-numbers" class="hint"></p>
           <div class="row">
             <label class="toggle"><input id="r-dots" type="checkbox" /> Dots and underscores to spaces</label>
             <label class="toggle"><input id="r-keepext" type="checkbox" checked /> Keep extension</label>

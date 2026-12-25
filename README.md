@@ -72,7 +72,8 @@ What you can do:
   with `{name}`, `{n:2}`, `{title}`, `{year}`, `{se}` (S01E01), `{season:2}`, `{episode:2}`, `{tvdb}`,
   `{tmdb}`, `{imdb}` and `{parent}`, case changes, and dots to spaces. Open File Source fills in the
   title, year and IDs from Silo. `{tvdb-{tvdb}}` gives `{tvdb-81189}`, and a tag or `()` left empty is
-  dropped. Duplicate names, names a NAS refuses and overwrites are blocked before anything changes.
+  dropped. Season and episode numbers come from the file names unless you type a Season or Start.
+  Duplicate names, names a NAS refuses and overwrites are blocked before anything changes.
 - **Silo rescans what changed.** After a rename, move or delete, Zephyr asks Silo to rescan just that folder.
 
 Folders mounted on this computer (`/mnt`, `/media`, `/run/media`, GVFS) are listed under

@@ -1,7 +1,7 @@
 "use strict";
 
 const api = window.siloDesktop?.files;
-const { preview, naturalCompare } = window.ZephyrRename;
+const { preview, detectEpisode, naturalCompare } = window.ZephyrRename;
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -472,6 +472,9 @@ async function load(dir, keepSelection = false) {
     }
     if (changedDir) {
       $("filter").value = state.filter = "";
+      // Numbers meant for one folder's season would be wrong in the next.
+      $("r-season").value = $("r-start").value = "";
+      $("r-step").value = "1";
       state.cameFrom = entryLeading(from)?.path ?? null;
     }
     render();
@@ -636,7 +639,7 @@ function rules() {
     tvdb: $("r-tvdb").value.trim(),
     tmdb: $("r-tmdb").value.trim(),
     imdb: $("r-imdb").value.trim(),
-    start: Number($("r-start").value || 1),
+    start: $("r-start").value,
     step: Number($("r-step").value || 1),
     caseMode: $("r-casemode").value,
     dotsToSpaces: $("r-dots").checked,
@@ -655,8 +658,23 @@ function currentPreview() {
   return rows;
 }
 
+/** Says where the season and episode numbers come from, below their fields. */
+function renderNumbersHint() {
+  const { template, season, start, step } = rules();
+  const uses = (token) => new RegExp(`\\{(${token})(:\\d+)?\\}`).test(template);
+  const typed = [season !== "" && !uses("se|season") && "Season", start !== "" && !uses("se|episode|n") && "Start"].filter(Boolean);
+  const noSeason = season === "" && uses("se|season") && selectedEntries().some((e) => detectEpisode(e.name).season === null);
+  const episodes = start === "" && step === 1 ? "from the file names, or counted from 1 if they have none" : `counted from ${start || 1} in the order listed`;
+  $("r-numbers").textContent = typed.length
+    ? `${typed.join(" and ")} ${typed.length > 1 ? "aren't" : "isn't"} in the new name yet. Click S01E01 above to add the numbers.`
+    : noSeason
+      ? "Some file names have no season. Type one in Season."
+      : `Season: ${season === "" ? "from the file names" : season}. Episodes: ${episodes}.`;
+}
+
 function renderPreview() {
   renderParts();
+  renderNumbersHint();
   const rows = currentPreview();
   const list = $("r-preview");
   list.replaceChildren();

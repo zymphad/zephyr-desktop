@@ -62,3 +62,19 @@ test("empty year and IDs leave no empty brackets", () => {
   const rows = preview([{ name: "film.mkv" }], { template: "{title} ({year}) {tmdb-{tmdb}}", show: "Film" });
   assert.equal(rows[0].to, "Film.mkv");
 });
+
+test("a typed season and start replace the numbers in the file names", () => {
+  const files = names("Show S01E01.mkv", "Show S01E02.mkv", "Show S01E04.mkv");
+  const to = (rules) => preview(files, { template: "{title} {se}", show: "X", ...rules }).map((r) => r.to);
+  assert.deepEqual(to({ season: "", start: "" }), ["X S01E01.mkv", "X S01E02.mkv", "X S01E04.mkv"]);
+  assert.deepEqual(to({ season: "2", start: "" }), ["X S02E01.mkv", "X S02E02.mkv", "X S02E04.mkv"]);
+  assert.deepEqual(to({ season: "", start: "13" }), ["X S01E13.mkv", "X S01E14.mkv", "X S01E15.mkv"]);
+  assert.deepEqual(to({ season: "0", start: "1" }), ["X S00E01.mkv", "X S00E02.mkv", "X S00E03.mkv"]);
+  assert.deepEqual(to({ step: 2 }), ["X S01E01.mkv", "X S01E03.mkv", "X S01E05.mkv"]);
+});
+
+test("an episode's video and subtitles are counted once", () => {
+  const files = names("a S01E01.mkv", "a S01E01.srt", "a S01E02.mkv", "a S01E02.srt");
+  const rows = preview(files, { template: "{se}", start: "5" });
+  assert.deepEqual(rows.map((r) => r.to), ["S01E05.mkv", "S01E05.srt", "S01E06.mkv", "S01E06.srt"]);
+});

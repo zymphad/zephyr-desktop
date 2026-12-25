@@ -68,8 +68,10 @@
    * @param {object} rules
    *   find, replace, regex (bool), matchCase (bool)
    *   template: e.g. "{name}", "{show} - S{season:2}E{episode:2}", "Track {n:2} - {name}"
-   *   start, step: counter for {n} (defaults 1, 1)
-   *   show: text for {show} (also {title}); season: fallback season number
+   *   start, step: counter for {n} (defaults 1, 1). {episode} is the number in the
+   *     file's name, unless start (or a step other than 1) is given: then it counts too.
+   *   show: text for {show} (also {title})
+   *   season: number for {season}; left empty, it is the one in the file's name
    *   year, tvdb, tmdb, imdb: text for {year}, {tvdb}, {tmdb}, {imdb}.
    *   {se} gives S01E02 from the season and episode.
    *     Unknown {…} stays literal, so "{tvdb-{tvdb}}" gives "{tvdb-81189}".
@@ -79,7 +81,13 @@
    * @returns {{from: string, to: string, error?: string, changed: boolean}[]}
    */
   function preview(files, rules) {
-    const r = { template: "{name}", start: 1, step: 1, caseMode: "keep", keepExt: true, ...rules };
+    const r = { template: "{name}", caseMode: "keep", keepExt: true, ...rules };
+    const given = (value) => value !== undefined && value !== null && value !== "";
+    const step = Number(r.step || 1);
+    const start = given(r.start) ? Number(r.start) : 1;
+    const countEpisodes = given(r.start) || step !== 1;
+    // An episode's video and subtitle files get the same number.
+    const episodes = new Map();
     let findRe = null;
     let ruleError = null;
     if (r.find) {
@@ -99,9 +107,11 @@
       if (r.spacesToDots) stem = stem.replace(/\s+/g, ".");
 
       const ep = detectEpisode(file.name);
-      const counter = Number(r.start) + index * Number(r.step || 1);
-      const season = ep.season ?? (r.season !== undefined && r.season !== "" ? Number(r.season) : null);
-      const episode = ep.episode ?? counter;
+      const counter = start + index * step;
+      const season = given(r.season) ? Number(r.season) : ep.season;
+      const same = ep.episode === null ? `file ${index}` : `${ep.season}x${ep.episode}`;
+      if (!episodes.has(same)) episodes.set(same, episodes.size);
+      const episode = countEpisodes ? start + episodes.get(same) * step : ep.episode ?? counter;
       const tokens = {
         name: stem,
         n: counter,
