@@ -36,6 +36,8 @@ server ships them. On top of that it adds what a browser tab can't:
 - **Dual Audio badge.** Posters and episodes with both English and another audio language say so below
   their other badges. Switch it on or off in the admin panel under *Appearance*, after *Multi-Audio* in
   the list of badges.
+- **Text size.** The admin panel has a page under *Zephyr → Text size* that enlarges all of Zephyr, up to
+  250%. <kbd>Ctrl</kbd>+<kbd>+</kbd> does the same from any page.
 - **Zephyr's version in Silo's admin panel**, at the foot of the sidebar under the server's build.
 - **No screen blanking** while something is playing.
 - **Tray icon** with show/hide, server switching and *Close to Tray*.
@@ -138,7 +140,7 @@ npm start
 | <kbd>Alt</kbd>+<kbd>Home</kbd> | Server home |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Add or switch servers |
 | <kbd>Ctrl</kbd>+<kbd>R</kbd> | Reload |
-| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> | Zoom |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> | Larger, smaller or normal text |
 | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Quit |
 | <kbd>Alt</kbd> | Show the menu bar |
 

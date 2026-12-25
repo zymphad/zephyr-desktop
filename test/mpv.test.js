@@ -8,6 +8,7 @@ test("the page keeps its size on small windows and is capped on 4K", () => {
   assert.deepEqual(overlaySize({ w: 1440, h: 900, scale: 1 }), { width: 1440, height: 900, zoom: 1 });
   assert.deepEqual(overlaySize({ w: 3840, h: 2160, scale: 2 }), { width: 1920, height: 1080, zoom: 1 });
   assert.deepEqual(overlaySize({ w: 3840, h: 2160, scale: 1 }), { width: 1920, height: 1080, zoom: 0.5 });
+  assert.deepEqual(overlaySize({ w: 1440, h: 900, scale: 1 }, 1.5), { width: 1440, height: 900, zoom: 1.5 });
 });
 
 test("volume matches a media element's loudness", () => {

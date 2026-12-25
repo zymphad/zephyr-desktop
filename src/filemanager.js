@@ -110,7 +110,7 @@ async function detectMounts() {
   return [...found].map(([loc, label]) => ({ location: loc, label }));
 }
 
-function register({ store, getServer, getWindow, background, preload }) {
+function register({ store, getServer, getWindow, background, preload, onPage }) {
   /** @type {import("electron").WebContentsView | null} */
   let view = null;
   let visible = false;
@@ -210,6 +210,7 @@ function register({ store, getServer, getWindow, background, preload }) {
       webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
     });
     view.setBackgroundColor(background);
+    onPage(view.webContents);
     view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     view.webContents.on("will-navigate", (e) => e.preventDefault());
     view.webContents.loadFile(path.join(__dirname, "files", "index.html"));

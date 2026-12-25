@@ -23,6 +23,8 @@ const DEFAULTS = {
   // Let Silo's phone app control Zephyr (see docs/remote-control.md). The name
   // is what phones show, and the id is made when this is first turned on.
   remoteControl: { enabled: false, name: null, id: null },
+  // 1 is normal size. Null until someone chooses one (see textsize.js).
+  textSize: null,
   window: { width: 1440, height: 900, maximized: false },
   // File manager: Silo API key (encrypted when the keyring allows), the
   // NAS-folder-to-Silo-path mappings used for rescans, and the last folder.

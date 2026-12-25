@@ -5,11 +5,11 @@
 /** mpv copies each overlay whole, and 4K ones can starve its audio. */
 const MAX_OVERLAY_HEIGHT = 1080;
 
-/** Page size in pixels, and its zoom, for a window of `w`×`h` device pixels. */
-function overlaySize({ w, h, scale }) {
+/** Page size in pixels, and its zoom, for a window of `w`×`h` device pixels and the chosen text size. */
+function overlaySize({ w, h, scale }, textSize = 1) {
   const height = Math.min(h, MAX_OVERLAY_HEIGHT);
   const ratio = height / h;
-  return { width: Math.max(1, Math.round(w * ratio)), height, zoom: Math.min(5, Math.max(0.25, (scale || 1) * ratio)) };
+  return { width: Math.max(1, Math.round(w * ratio)), height, zoom: Math.min(5, Math.max(0.25, (scale || 1) * ratio * textSize)) };
 }
 
 /** A media element's volume scales the signal; mpv's is cubed first. */

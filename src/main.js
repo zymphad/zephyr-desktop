@@ -27,6 +27,7 @@ const { Store } = require("./store");
 const fileManager = require("./filemanager");
 const mpvPlayer = require("./mpv/player");
 const remoteReceiver = require("./remote/receiver");
+const textSizeSetting = require("./textsize");
 
 const APP_ID = "io.github.zymphad.Zephyr";
 const APP_NAME = "Zephyr";
@@ -73,6 +74,8 @@ let files = null;
 let player = null;
 /** @type {{ stop: () => void } | null} */
 let remote = null;
+/** @type {ReturnType<typeof textSizeSetting.register> | null} */
+let textSize = null;
 
 // ── Server address handling ────────────────────────────────────────────────
 
@@ -185,6 +188,7 @@ function createWindow() {
   win.on("hide", updateTrayMenu);
 
   wireWebContents(win.webContents);
+  textSize.follow(win.webContents);
 
   const last = store.lastServer();
   if (last) openServer(last);
@@ -284,8 +288,8 @@ let aboutWin = null;
 function showAbout() {
   if (aboutWin) return aboutWin.focus();
   aboutWin = new BrowserWindow({
-    width: 440,
-    height: 520,
+    width: Math.round(440 * textSize.factor()),
+    height: Math.round(520 * textSize.factor()),
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -297,6 +301,7 @@ function showAbout() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   aboutWin.setMenu(null);
+  textSize.follow(aboutWin.webContents);
   aboutWin.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
@@ -406,9 +411,12 @@ function buildAppMenu() {
           { role: "reload" },
           { role: "forceReload" },
           { type: "separator" },
-          { role: "resetZoom" },
-          { role: "zoomIn" },
-          { role: "zoomOut" },
+          { label: "Normal Text Size", accelerator: "CmdOrCtrl+0", click: () => textSize.reset() },
+          { label: "Larger Text", accelerator: "CmdOrCtrl+Plus", click: () => textSize.larger() },
+          { label: "Smaller Text", accelerator: "CmdOrCtrl+-", click: () => textSize.smaller() },
+          // The same keys without Shift, and on the number pad.
+          ...["=", "numadd"].map((key) => ({ label: "Larger Text", accelerator: `CmdOrCtrl+${key}`, visible: false, click: () => textSize.larger() })),
+          { label: "Smaller Text", accelerator: "CmdOrCtrl+numsub", visible: false, click: () => textSize.smaller() },
           { type: "separator" },
           { role: "togglefullscreen", accelerator: "F11" },
           { role: "toggleDevTools", accelerator: "CmdOrCtrl+Shift+I" },
@@ -586,8 +594,14 @@ app.whenReady().then(() => {
     callback(allowed.includes(permission) && !!currentServer && sameOrigin(origin, currentServer.url));
   });
 
+  textSize = textSizeSetting.register({
+    store,
+    getMainWindow: () => win,
+  });
+
   player = mpvPlayer.register({
     store,
+    getTextSize: () => textSize.factor(),
     getMainWindow: () => win,
     getServer: () => currentServer,
   });
@@ -605,6 +619,7 @@ app.whenReady().then(() => {
     getWindow: () => (win && !win.isDestroyed() ? win : null),
     background: BG,
     preload: path.join(__dirname, "preload.js"),
+    onPage: (wc) => textSize.follow(wc),
   });
   createTray();
   buildAppMenu();

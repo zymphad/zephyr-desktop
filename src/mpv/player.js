@@ -107,7 +107,7 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent, hdr }) {
   return options;
 }
 
-function register({ store, getMainWindow, getServer }) {
+function register({ store, getMainWindow, getServer, getTextSize }) {
   /** Tells the phone about a video that closed by itself. */
   let problem = () => {};
   /** @type {Playback | null} */
@@ -165,6 +165,7 @@ function register({ store, getMainWindow, getServer }) {
       await this.mpv.ready;
       if (this.closed) return;
 
+      this.mainZoom = main.webContents.getZoomFactor();
       this.openPage(bounds);
       const client = this.mpv.clientName;
       for (const key of ["MBTN_LEFT", "MBTN_RIGHT", "MBTN_MID", "MBTN_BACK", "WHEEL_UP", "WHEEL_DOWN", "CLOSE_WIN", "ANY_UNICODE", "UNMAPPED"]) {
@@ -242,7 +243,7 @@ function register({ store, getMainWindow, getServer }) {
 
     layoutPage() {
       if (!this.window || this.closed || !this.osd.w || !this.osd.h) return;
-      const size = overlaySize(this.osd);
+      const size = overlaySize(this.osd, getTextSize());
       if (size.width === this.page.width && size.height === this.page.height && size.zoom === this.page.zoom) return;
       this.page = size;
       this.window.setContentSize(size.width, size.height);
@@ -733,6 +734,8 @@ function register({ store, getMainWindow, getServer }) {
           main.show();
           main.focus();
         }
+        // Chromium keeps one zoom for all of a server's pages, this one's too.
+        if (this.mainZoom) main.webContents.setZoomFactor(this.mainZoom);
         main.webContents.send("mpv:ended");
         // Zephyr's window has another sign-in than a phone's own profile.
         if (failure && !this.request.guest) {

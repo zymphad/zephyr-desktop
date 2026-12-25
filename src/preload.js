@@ -581,6 +581,8 @@ function addZephyrToAdmin() {
   `;
   const MPV_ICON = '<path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>';
   const REMOTE_ICON = '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>';
+  const TEXT_ICON = '<path d="m15 16 2.536-7.328a1.02 1.02 0 0 1 1.928 0L22 16"/><path d="M15.697 14h5.606"/><path d="m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16"/><path d="M3.304 13h6.392"/>';
+  const TEXT_SIZES = [1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
   const EXAMPLE = [
     "# One option per line, for example:", "", "# Sharper scaling, for a strong graphics card", "profile=high-quality", "",
     "# Smoother motion", "video-sync=display-resample", "interpolation=yes", "", "# Subtitles further from the bottom edge", "sub-margin-y=60",
@@ -621,6 +623,10 @@ function addZephyrToAdmin() {
       box-sizing: border-box; width: 18rem; max-width: 100%; padding: 0.5rem 0.75rem; font: inherit; color: inherit;
       background: var(--background); border: 1px solid var(--border); border-radius: 0.625rem;
     }
+    .sizes { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+    .sizes button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.25rem; min-width: 5.5rem; }
+    .sizes b { line-height: 1; }
+    .sizes [aria-checked="true"] { color: var(--primary-foreground); background: var(--primary); border-color: transparent; }
     form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; }
     pre { margin: 0.75rem 0 0; padding: 0.75rem; overflow-x: auto; background: var(--background); border: 1px solid var(--border); border-radius: 0.625rem; user-select: all; }
     ul { margin: 0.75rem 0 0; padding-left: 1.25rem; }
@@ -811,7 +817,42 @@ function addZephyrToAdmin() {
     return host;
   }
 
+  function buildTextPage(first) {
+    const { host, root } = makeHost();
+    const percent = (size) => `${Math.round(size * 100)}%`;
+    const now = make("p", { role: "status" });
+    const buttons = TEXT_SIZES.map((size) => {
+      const letters = make("b", { textContent: "Aa" });
+      letters.style.fontSize = `${size}rem`;
+      const button = make("button", { type: "button", role: "radio" }, letters, make("span", { textContent: size === 1 ? "Normal" : percent(size) }));
+      button.addEventListener("click", (event) => event.isTrusted && ipcRenderer.invoke("textsize:set", size));
+      return button;
+    });
+    const show = (current) => {
+      buttons.forEach((button, i) => button.setAttribute("aria-checked", String(Math.abs(TEXT_SIZES[i] - current) < 0.01)));
+      now.textContent = `Now ${percent(current)}.`;
+    };
+    ipcRenderer.on("textsize:changed", (_event, size) => show(size));
+    show(first);
+    const sizes = make("div", { className: "sizes", ariaLabel: "Text size" }, ...buttons);
+    sizes.setAttribute("role", "radiogroup");
+    root.append(
+      make("style", { textContent: SHADOW_CSS }),
+      make("h1", { textContent: "Text size" }),
+      make("p", { textContent: "Makes text and everything around it larger in all of Zephyr. This setting is for this computer only, not for the server." }),
+      make("section", {}, make("h2", { textContent: "Size" }), now, sizes),
+      make("section", {},
+        make("h2", { textContent: "From any page" }),
+        make("p", {}, "Press ", make("kbd", { textContent: "Ctrl" }), make("kbd", { textContent: "+" }), "for larger, ",
+          make("kbd", { textContent: "Ctrl" }), make("kbd", { textContent: "-" }), "for smaller and ",
+          make("kbd", { textContent: "Ctrl" }), make("kbd", { textContent: "0" }), "for normal text."),
+      ),
+    );
+    return host;
+  }
+
   const PAGES = [
+    { id: "text", label: "Text size", icon: TEXT_ICON, channel: "textsize:get", build: buildTextPage },
     { id: "mpv", label: "mpv", icon: MPV_ICON, channel: "mpv:config", build: buildMpvPage },
     { id: "remote", label: "Remote control", icon: REMOTE_ICON, channel: "remote:status", build: buildRemotePage },
   ];
