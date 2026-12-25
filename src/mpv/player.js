@@ -108,6 +108,8 @@ function mpvOptions({ title, bounds, maximized, fullscreen, userAgent, hdr }) {
 }
 
 function register({ store, getMainWindow, getServer }) {
+  /** Tells the phone about a video that closed by itself. */
+  let problem = () => {};
   /** @type {Playback | null} */
   let playback = null;
   /** What the phone asked for, until the page asks to play it. */
@@ -197,6 +199,8 @@ function register({ store, getMainWindow, getServer }) {
           spellcheck: false,
           backgroundThrottling: false,
           autoplayPolicy: "no-user-gesture-required",
+          // A phone that plays with its own profile has a sign-in of its own.
+          ...(this.request.guest && { partition: this.request.guest.partition }),
         },
       });
       const wc = this.window.webContents;
@@ -506,6 +510,7 @@ function register({ store, getMainWindow, getServer }) {
     }
 
     async onShowing() {
+      this.shownOnce = true;
       const token = this.token;
       const get = (name) => this.mpv.get(name).catch(() => 0);
       const [time, seeking] = await Promise.all([get("time-pos"), get("seeking")]);
@@ -665,11 +670,12 @@ function register({ store, getMainWindow, getServer }) {
       this.subtitle.file = null; // mpv drops it with the old address
       await this.mpv.set("sid", "no");
       // The page's own requests carry the server's cookies, so these do too.
-      const cookies = await session.defaultSession.cookies.get({ url: url.href });
+      const own = this.request.guest?.session ?? session.defaultSession;
+      const cookies = await own.cookies.get({ url: url.href });
       const headers = cookies.length ? [`Cookie: ${cookies.map((c) => `${c.name}=${c.value}`).join("; ")}`] : [];
       // "nas.local" names resolve in Chromium but not for mpv in the Flatpak.
       if (url.protocol === "http:" && url.hostname.endsWith(".local")) {
-        const { endpoints } = await session.defaultSession.resolveHost(url.hostname, { queryType: "A" }).catch(() => ({ endpoints: [] }));
+        const { endpoints } = await own.resolveHost(url.hostname, { queryType: "A" }).catch(() => ({ endpoints: [] }));
         if (endpoints[0]) {
           headers.push(`Host: ${url.host}`);
           url.hostname = endpoints[0].address;
@@ -728,15 +734,17 @@ function register({ store, getMainWindow, getServer }) {
           main.focus();
         }
         main.webContents.send("mpv:ended");
-        if (failure) {
+        // Zephyr's window has another sign-in than a phone's own profile.
+        if (failure && !this.request.guest) {
           gaveUp = true;
           main.webContents.once("did-navigate", () => {
             gaveUp = false;
           });
           main.webContents.send("mpv:fallback", this.request.href, this.request.state);
-        } else if (destination) main.webContents.send("mpv:left", destination);
+        } else if (destination && !this.request.guest) main.webContents.send("mpv:left", destination);
       }
-      this.finished(failure || null);
+      const broken = this.lastPath && !this.leaving && !this.shownOnce && !this.makingRoom;
+      this.finished(failure || (broken ? new Error("the player closed before the video started") : null));
       this.mpv.close();
       fs.rm(this.frames, { force: true }, () => {});
       if (this.folder) fs.rm(this.folder, { recursive: true, force: true }, () => {});
@@ -757,16 +765,20 @@ function register({ store, getMainWindow, getServer }) {
     const { href, state, session: storage } = request;
     const extra = expected?.href === href ? expected : null;
     expected = null;
+    open({ href, state, session: storage, fullscreen: extra?.fullscreen, showAfter: extra?.showAfter });
+  });
+
+  function open(request) {
     if (playback) playback.close();
-    const mine = new Playback({ href, state, session: storage, fullscreen: extra?.fullscreen, showAfter: extra?.showAfter });
+    const mine = new Playback(request);
     playback = mine;
-    event.sender.send("mpv:started");
+    getMainWindow().webContents.send("mpv:started");
     mine.started = mine.start().catch((err) => {
       if (mine.closed) return;
       console.error("[zephyr] couldn't start mpv:", err.message, mine.mpv?.recentLog.join(" | ") || "");
       mine.close(null, err);
     });
-  });
+  }
 
   // The mpv page in Silo's admin panel (src/preload.js).
   const fromAdmin = (event) => event.senderFrame === getMainWindow()?.webContents.mainFrame;
@@ -782,7 +794,11 @@ function register({ store, getMainWindow, getServer }) {
   // The hidden page.
   ipcMain.on("mpv:init", (event) => {
     const mine = playback && event.sender === playback.wc ? playback : null;
-    event.returnValue = mine ? { session: mine.request.session, state: mine.lastPath ? null : mine.request.state } : null;
+    if (!mine) return void (event.returnValue = null);
+    // A page that loads again goes on with what it has.
+    const { session: storage, storage: signIn, state } = mine.request;
+    event.returnValue = mine.greeted ? { session: storage } : { session: storage, storage: signIn, state };
+    mine.greeted = true;
   });
   ipcMain.on("mpv:page", (event, type, data) => {
     if (!playback || event.sender !== playback.wc) return;
@@ -798,7 +814,7 @@ function register({ store, getMainWindow, getServer }) {
   const contentIdOf = (href) => decodeURIComponent(new URL(href, "http://zephyr").pathname.split("/")[2] || "");
 
   /** Plays a video as its Play button would. Throws when it can't. */
-  async function play({ href, state, start }) {
+  async function play({ href, state, guest, start }) {
     const main = getMainWindow();
     if (!main || main.isDestroyed() || !enabled()) throw new Error("mpv is turned off in Zephyr.");
     if (gaveUp) throw new Error("mpv can't start on that computer, so Zephyr can't be controlled from here.");
@@ -810,6 +826,30 @@ function register({ store, getMainWindow, getServer }) {
       previous.leave(); // saves its position
       await previous.done;
     }
+    if (guest) openAsGuest({ href, state, guest, showAfter, volume: await savedVolume(main) });
+    else await openInPage(main, { href, state, showAfter });
+    const opened = playback;
+    await Promise.race([opened.started, opened.done]);
+    if (opened.closed) throw new Error("mpv can't start on that computer.");
+    opened.ask("start", start);
+    // Nobody waits for this: the phone hears it later, if it goes wrong.
+    opened.done.then((err) => err && problem(`Zephyr couldn't play this: ${err.message}.`));
+  }
+
+  /** The volume that the viewer last used in Zephyr's own player. */
+  function savedVolume(main) {
+    const read = `Object.fromEntries(["player-volume", "player-muted"].map((k) => [k, localStorage.getItem(k)]).filter(([, v]) => v !== null))`;
+    return Promise.race([main.webContents.executeJavaScript(read).catch(() => ({})), new Promise((r) => setTimeout(r, 1000, {}))]);
+  }
+
+  function openAsGuest({ href, state, guest, showAfter, volume }) {
+    open({
+      href, guest, showAfter, fullscreen: true, session: {}, storage: { ...volume, ...guest.storage },
+      state: { usr: state, key: "remote", idx: 0 },
+    });
+  }
+
+  async function openInPage(main, { href, state, showAfter }) {
     expected = { href, fullscreen: true, showAfter };
     const mine = expected;
     try {
@@ -828,10 +868,11 @@ function register({ store, getMainWindow, getServer }) {
       if (showAfter && !playback) main.show();
       throw err;
     }
-    const opened = playback;
-    await Promise.race([opened.started, opened.done]);
-    if (!opened.closed) return void opened.ask("start", start);
-    if (await opened.done) throw new Error("mpv can't start on that computer.");
+  }
+
+  /** Ends a video that plays with a phone's sign-in, before that is signed out. */
+  function leaveGuest() {
+    if (playback?.request.guest) playback.leave();
   }
 
   /** What is playing, or null. */
@@ -855,7 +896,7 @@ function register({ store, getMainWindow, getServer }) {
     available: mpvUsable,
     isPlaying: () => !!playback,
     stop: () => playback?.close(),
-    remote: { play, state: remoteState, control },
+    remote: { play, state: remoteState, control, guest: () => playback?.request.guest ?? null, leaveGuest, onProblem: (callback) => (problem = callback) },
   };
 }
 

@@ -3,8 +3,8 @@
 // Off until it is turned on in Silo's admin panel (src/preload.js). While on,
 // and while someone is signed in, Zephyr announces itself on the home network
 // (mdns.js) and phones connect over an encrypted channel (tls.js). The phone
-// has to use the same server and profile (protocol.js); mpv/player.js then
-// plays what it asks for. See docs/remote-control.md.
+// has to use the same server (protocol.js), and plays with its own profile
+// (guest.js); mpv/player.js then plays what it asks for. See docs/remote-control.md.
 "use strict";
 
 const { ipcMain } = require("electron");
@@ -13,6 +13,7 @@ const net = require("node:net");
 const os = require("node:os");
 const { Advertiser } = require("./mdns");
 const { PskTlsSession } = require("./tls");
+const { Guest } = require("./guest");
 const { Controllers, serverKey } = require("./protocol");
 
 const SERVICE = "_silocast._tcp";
@@ -23,6 +24,8 @@ const PORT = 47815;
 const STATE_MS = 500;
 const IDENTITY_MS = 5000;
 const MAX_SOCKETS = 32;
+/** Silo's player reports the position once more when it is left. */
+const LAST_REPORT_MS = 5000;
 
 const defaultName = () => `Zephyr (${os.hostname().split(".")[0]})`;
 const cleanName = (name) => String(name ?? "").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -94,7 +97,35 @@ function register({ store, getMainWindow, getServer, player }) {
 
   // ── What a phone can do ───────────────────────────────────────────────────
 
-  async function launch(playback) {
+  const guests = new Map(); // every guest session, and whether a phone still needs it
+
+  async function borrow(offer, options) {
+    const guest = new Guest(getServer(), offer);
+    try {
+      await guest.signIn(options);
+    } catch (err) {
+      guest.end();
+      throw err;
+    }
+    guests.set(guest, true);
+    return guest;
+  }
+
+  /** The video goes on when the phone leaves, so its session has to as well. */
+  function endUnused() {
+    for (const [guest, needed] of guests) {
+      if (needed || launching || player.remote.guest() === guest) continue;
+      guests.delete(guest);
+      setTimeout(() => guest.end(), LAST_REPORT_MS);
+    }
+  }
+
+  function release(guest) {
+    guests.set(guest, false);
+    endUnused();
+  }
+
+  async function launch(playback, guest) {
     if (launching) throw Object.assign(new Error("Zephyr is already starting a video."), { code: "launch_pending" });
     launching = true;
     try {
@@ -113,6 +144,7 @@ function register({ store, getMainWindow, getServer, player }) {
       await player.remote.play({
         href,
         state,
+        guest,
         start: { path, resume: playback.startFromBeginning ? 0 : playback.resumePosition || 0, subtitle: playback.subtitleTrackIndex ?? null },
       });
     } finally {
@@ -122,9 +154,11 @@ function register({ store, getMainWindow, getServer, player }) {
   }
 
   const controllers = new Controllers(
-    { identity, launch, control: (command) => player.remote.control(command).finally(() => setTimeout(tellState, 100)) },
+    { identity, borrow, release, launch, control: (command) => player.remote.control(command).finally(() => setTimeout(tellState, 100)) },
     { log: (...parts) => console.warn("[zephyr] remote control:", ...parts), onChange: tellAdmin },
   );
+
+  player.remote.onProblem((message) => controllers.explain(message));
 
   let telling = false;
   async function tellState() {
@@ -136,6 +170,7 @@ function register({ store, getMainWindow, getServer, player }) {
         if (!launching) controllers.update(state || {});
       }
       announce();
+      endUnused();
     } finally {
       telling = false;
     }
@@ -227,6 +262,9 @@ function register({ store, getMainWindow, getServer, player }) {
     listener = null;
     port = null;
     who = null;
+    if (guests.size) player.remote.leaveGuest();
+    for (const guest of guests.keys()) setTimeout(() => guest.end(), LAST_REPORT_MS);
+    guests.clear();
     // Phones get a moment to hear the goodbye.
     const open = sockets;
     sockets = new Set();
@@ -244,7 +282,6 @@ function register({ store, getMainWindow, getServer, player }) {
     port: port || PORT,
     usualPort: PORT,
     ready: !!announced,
-    profile: who?.profileName || null,
     phones: controllers.authorized.map((c) => cleanName(c.hello.deviceName) || "A phone"),
   });
 

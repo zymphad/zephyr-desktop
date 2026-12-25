@@ -11,7 +11,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/store.js && node --check src/connect/connect.js && node --check src/about/about.js && node --check src/files/files.js && node --check src/files/rename.js && node --check src/mpv/mpv.js && node --check src/mpv/convert.js && node --check src/mpv/keys.js && node --check src/mpv/config.js && node --check src/mpv/player.js && node --check src/mpv/preload.js && node --check src/remote/tls.js && node --check src/remote/mdns.js && node --check src/remote/protocol.js && node --check src/remote/receiver.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/store.js && node --check src/connect/connect.js && node --check src/about/about.js && node --check src/files/files.js && node --check src/files/rename.js && node --check src/mpv/mpv.js && node --check src/mpv/convert.js && node --check src/mpv/keys.js && node --check src/mpv/config.js && node --check src/mpv/player.js && node --check src/mpv/preload.js && node --check src/remote/guest.js && node --check src/remote/tls.js && node --check src/remote/mdns.js && node --check src/remote/protocol.js && node --check src/remote/receiver.js",
     "dist:dir": "electron-builder --linux dir",
     "flatpak": "./flatpak/build.sh"
   },

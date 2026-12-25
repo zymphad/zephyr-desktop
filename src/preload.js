@@ -524,7 +524,7 @@ function addZephyrToAdmin() {
       if (!config.enabled) return "Off.";
       if (!config.ready) return "Starting…";
       if (config.phones.length) return `Connected: ${config.phones.join(", ")}`;
-      return `On. Phones that use the profile ${config.profile} can connect.`;
+      return "On. Phones that use this Silo server can connect.";
     };
     const show = (next) => {
       if (!next) return;
@@ -571,7 +571,7 @@ function addZephyrToAdmin() {
       ),
       make("section", {},
         make("h2", { textContent: "How to use it" }),
-        make("p", { textContent: "Connect the phone to the same home network, and use the same Silo server and the same profile in both apps. Then tap the Cast button in the Silo app and pick Zephyr. Videos you start on the phone play here, full screen, while Zephyr is open or in the tray." }),
+        make("p", { textContent: "Connect the phone to the same home network, and use the same Silo server in both apps. Then tap the Cast button in the Silo app and pick Zephyr. Videos you start on the phone play here, full screen, while Zephyr is open or in the tray. They count for the profile you use on the phone." }),
         make("p", { textContent: "While this is on, other people on your home network who use this Silo server can control what plays here too." }),
       ),
       make("section", {},

@@ -72,12 +72,52 @@ test("a video starts only after an offer with the same profile", async (t) => {
   assert.equal(p.greeting.hello.role, "tv");
   const launch = () => p.say("launch", "launch", { serverId: "x", playback: { contentId: "m1" } });
   await launch();
-  assert.equal(p.got.at(-1).error.code, "handoff_required");
-  assert.deepEqual(await p.offer({ profileId: "p2" }), ["handoff_cancel"]);
-  assert.match(p.got[0].handoffCancel.message, /Ann/);
+  assert.equal(p.got.find((m) => m.type === "error").error.code, "handoff_required");
   assert.deepEqual(await p.offer(), ["handoff_ready"]);
   await launch();
   assert.deepEqual(p.done, [["launch", { contentId: "m1" }]]);
+});
+
+test("a phone with another profile plays with its own session", async (t) => {
+  const guest = { profileId: "p2", usable: true, expiresAt: Date.now() + 1000 };
+  const events = [];
+  const p = await phone(t, {
+    borrow: async (_offer, { challenge, approved }) => {
+      challenge({ userCode: "1", matchCode: "a b", expiresAt: "x" });
+      await approved;
+      return guest;
+    },
+    release: () => events.push("released"),
+    launch: async (_playback, by) => events.push(by),
+  });
+  assert.deepEqual(await p.offer({ profileId: "p2" }), ["handoff_challenge"]);
+  assert.deepEqual(await p.say("handoff_approved", "handoffApproved", { requestId: "r" }), ["handoff_ready"]);
+  assert.equal(p.got[0].handoffReady.profileId, "p2");
+  await p.say("launch", "launch", { serverId: "x", playback: { contentId: "m1" } });
+  assert.deepEqual(events, [guest]);
+  assert.deepEqual(await p.offer({ profileId: "p2" }), ["handoff_ready"]); // still has it
+  await p.offer();
+  assert.deepEqual(events, [guest, "released"]);
+});
+
+test("the phone goes on hearing why a video didn't start", async (t) => {
+  const p = await phone(t, {
+    borrow: async () => {
+      throw new Error("No luck.");
+    },
+    launch: async () => {
+      throw new Error("mpv is off.");
+    },
+  });
+  assert.deepEqual(await p.offer({ profileId: "p2" }), ["handoff_cancel", "state"]);
+  p.group.update(null);
+  assert.equal(p.got.at(-1).state.error, "No luck.");
+  await p.offer();
+  p.group.update(null);
+  assert.equal(p.got.at(-1).state.error, undefined);
+  await p.say("launch", "launch", { serverId: "x", playback: { contentId: "m1" } });
+  p.group.update(null);
+  assert.equal(p.got.at(-1).state.error, "mpv is off.");
 });
 
 test("a phone on another server controls nothing", async (t) => {

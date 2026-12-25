@@ -9,7 +9,9 @@ const MAX_CONTROLLERS = 8;
 const HELLO_TIMEOUT_MS = 5000;
 const PING_MS = 3000;
 const MISSED_PONGS = 3;
-const FEATURES = ["multi_controller", "close_reason", "presence", "command_receipt_v1"];
+/** How long a phone is told what went wrong. Its app drops an error when the next state comes. */
+const NOTICE_MS = 8000;
+const FEATURES = ["multi_controller", "close_reason", "presence", "handoff_approved", "command_receipt_v1"];
 const COMMANDS = new Set([
   "play", "pause", "play_pause", "seek", "stop", "select_audio_track", "select_subtitle_track", "set_playback_speed",
   "set_quality", "set_video_gravity", "set_subtitle_sync_ms", "set_volume", "set_muted", "play_next",
@@ -118,6 +120,9 @@ class Controller {
     this.hello = null;
     this.authorized = false;
     this.ready = null; // the profile this phone was let in with
+    this.guest = null; // its own session, when that isn't Zephyr's profile
+    this.borrowing = null; // while that is being made
+    this.notice = null;
     this.pings = 0;
     this.revision = 0;
     this.closed = false;
@@ -145,6 +150,17 @@ class Controller {
     this.send("error", { code, message });
   }
 
+  /** An error about something the viewer asked for. */
+  refuse(code, message) {
+    this.error(code, message);
+    this.explain(message);
+  }
+
+  explain(message) {
+    this.notice = { message, until: Date.now() + NOTICE_MS };
+    this.sendState(this.group.state);
+  }
+
   close(reason) {
     if (this.closed) return;
     this.send("close", reason && this.supports("close_reason") ? { reason } : undefined);
@@ -157,7 +173,9 @@ class Controller {
     this.closed = true;
     clearTimeout(this.helloTimer);
     clearInterval(this.pingTimer);
+    this.borrowing?.cancel();
     this.group.remove(this);
+    this.release();
   }
 
   receive(data) {
@@ -183,6 +201,10 @@ class Controller {
         return message.hello && this.onHello(message.hello);
       case "handoff_offer":
         return message.handoffOffer && this.onOffer(message.handoffOffer);
+      case "handoff_approved":
+        return this.borrowing?.requestId === message.handoffApproved?.requestId && this.borrowing?.approve();
+      case "handoff_cancel":
+        return this.borrowing?.requestId === message.handoffCancel?.requestId && this.borrowing?.cancel();
       case "launch":
         return message.launch && this.onLaunch(message.launch);
       case "control":
@@ -207,37 +229,89 @@ class Controller {
     const own = await this.group.host.identity();
     if (this.closed || !this.hello) return;
     this.authorized = !!own && sameServer(this.hello, own);
-    if (this.ready && (!own || own.profileId !== this.ready.profileId || own.userId !== this.ready.userId || !this.authorized)) this.ready = null;
+    if (this.ready && (!this.authorized || (!this.guest && (own.profileId !== this.ready.profileId || own.userId !== this.ready.userId)))) this.ready = null;
+    if (!this.authorized) this.release();
     if (this.authorized) this.sendState(this.group.state);
   }
 
   async onOffer(offer) {
     const own = await this.group.host.identity();
-    const cancel = (message) => this.send("handoff_cancel", { requestId: offer.requestId, reason: "handoff_failed", message });
+    const cancel = (message) => {
+      this.send("handoff_cancel", { requestId: offer.requestId, reason: "handoff_failed", message });
+      this.explain(message);
+    };
+    this.borrowing?.cancel();
+    this.borrowing = null;
     this.ready = null;
+    this.notice = null;
     if (!own) return cancel("Zephyr isn't signed in. Sign in and choose a profile there first.");
     if (!sameServer(offer, own)) return cancel(`Zephyr is connected to a different Silo server, ${own.serverName}.`);
-    if (!sameProfile(offer, own)) {
-      return cancel(`Zephyr is using the profile ${own.profileName}. Choose the same profile in both apps.`);
-    }
     this.authorized = true;
-    this.ready = { profileId: own.profileId, userId: own.userId };
-    this.send("handoff_ready", {
-      requestId: offer.requestId, serverId: offer.serverId, profileId: offer.profileId,
-      sessionExpiresAt: new Date(Date.now() + READY_MS).toISOString(), reused: true,
+    const agree = (reused, expiresAt) => {
+      this.ready = { profileId: offer.profileId, userId: own.userId };
+      this.send("handoff_ready", {
+        requestId: offer.requestId, serverId: offer.serverId, profileId: offer.profileId,
+        sessionExpiresAt: new Date(expiresAt).toISOString(), reused,
+      });
+    };
+    if (sameProfile(offer, own)) {
+      this.release();
+      return agree(true, Date.now() + READY_MS);
+    }
+    if (this.guest?.usable && this.guest.profileId === offer.profileId && this.guest.userId === offer.userId) return agree(true, this.guest.expiresAt);
+    // Not waited for here, because the phone's approval comes as another message.
+    this.borrow(offer, own).then(
+      (guest) => guest && agree(false, guest.expiresAt),
+      (err) => !this.closed && cancel(err.message),
+    );
+  }
+
+  /** Gets a session for the phone's profile. Null when the phone has moved on. */
+  async borrow(offer, own) {
+    const abort = new AbortController();
+    const mine = { requestId: offer.requestId, cancel: () => abort.abort() };
+    const approved = new Promise((resolve) => {
+      mine.approve = resolve;
     });
+    this.borrowing = mine;
+    try {
+      const guest = await this.group.host.borrow(offer, {
+        deviceName: own.deviceName, approved, signal: abort.signal,
+        challenge: (challenge) => this.send("handoff_challenge", { requestId: offer.requestId, ...challenge }),
+      });
+      if (abort.signal.aborted) {
+        this.group.host.release(guest);
+        return null;
+      }
+      this.release();
+      guest.userId = offer.userId;
+      this.guest = guest;
+      return guest;
+    } catch (err) {
+      if (abort.signal.aborted) return null;
+      throw err;
+    } finally {
+      if (this.borrowing === mine) this.borrowing = null;
+    }
+  }
+
+  release() {
+    if (this.guest) this.group.host.release(this.guest);
+    this.guest = null;
   }
 
   async onLaunch({ serverId, playback }) {
     // Zephyr's profile can have changed since the offer.
     await this.authorize();
+    this.notice = null;
     if (!this.authorized) return this.error("unauthorized", "Zephyr is connected to a different Silo server.");
-    if (!this.ready) return this.error("handoff_required", "Connect to Zephyr again to play this.");
-    if (typeof playback?.contentId !== "string" || !playback.contentId) return this.error("launch_failed", "Zephyr couldn't tell what to play.");
+    if (!this.ready || (this.guest && !this.guest.usable)) return this.refuse("handoff_required", "Zephyr's profile has changed. Try again.");
+    if (typeof playback?.contentId !== "string" || !playback.contentId) return this.refuse("launch_failed", "Zephyr couldn't tell what to play.");
     try {
-      await this.group.host.launch(playback);
+      await this.group.host.launch(playback, this.guest);
     } catch (err) {
-      this.error(err.code === "launch_pending" ? "launch_pending" : "launch_failed", err.message);
+      this.group.log("couldn't play what a phone asked for:", err.message);
+      this.refuse(err.code === "launch_pending" ? "launch_pending" : "launch_failed", err.message);
     }
   }
 
@@ -264,14 +338,19 @@ class Controller {
 
   sendState(state) {
     if (!this.authorized || this.closed) return;
-    this.send("state", this.supports("command_receipt_v1") ? { ...state, revision: ++this.revision } : state);
+    const told = { ...state };
+    if (this.notice && Date.now() < this.notice.until) told.error ??= this.notice.message;
+    if (this.supports("command_receipt_v1")) told.revision = ++this.revision;
+    this.send("state", told);
   }
 }
 
 /**
  * The phones that are connected. `host` is Zephyr:
  *   identity()        the server, user and profile in use, or null
- *   launch(playback)  plays a video; throws with a message for the viewer
+ *   borrow(offer, …)  gets a session for the phone's own profile (guest.js)
+ *   release(guest)    the phone no longer needs it
+ *   launch(playback, guest)  plays a video; throws with a message for the viewer
  *   control(command)  does what a button says; an error code when it can't
  */
 class Controllers {
@@ -330,8 +409,9 @@ class Controllers {
     }
   }
 
-  error(code, message) {
-    for (const c of this.authorized) c.error(code, message);
+  explain(message) {
+    this.log(message);
+    for (const c of this.authorized) c.explain(message);
   }
 
   close(reason) {

@@ -12,6 +12,7 @@ if (location.protocol === "https:" || location.protocol === "http:") {
     // Before Silo's code runs: the profile this window uses, and what the
     // Play button asked for (audio track, subtitles, where to return to).
     try {
+      for (const [key, value] of Object.entries(init.storage || {})) localStorage.setItem(key, value);
       for (const [key, value] of Object.entries(init.session || {})) sessionStorage.setItem(key, value);
       if (init.state) history.replaceState(init.state, "");
     } catch {
