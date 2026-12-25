@@ -39,6 +39,7 @@ if (location.protocol === "file:") {
   addVersionToAdmin();
   addMpvToAdmin();
   makeBackGoBack();
+  addSeriesPageButton();
   showEpisodesInRows();
   markDualAudio();
   if (window.top === window && ipcRenderer.sendSync("mpv:enabled")) playWithMpv();
@@ -578,6 +579,75 @@ function makeBackGoBack() {
   };
   if (document.body) start();
   else window.addEventListener("DOMContentLoaded", start, { once: true });
+}
+
+// ── Series Page ─────────────────────────────────────────────────────────────
+// Next to Back, the pages of an episode and of a season get a button that
+// leads to the series' own page.
+function addSeriesPageButton() {
+  // Runs in the page's own world, where React knows the series.
+  const install = () => {
+    const MARK = "data-zephyr-series-page";
+    const SCREEN = ".series-detail-viewport";
+    // The episode page's link and the season page's arrow, both Silo's.
+    const BACK = `${SCREEN} a.glass.absolute.start-4.top-4, ${SCREEN} button.glass.absolute.start-2.top-4`;
+
+    /** The address of the series, unless this is its own page. */
+    function seriesPage() {
+      const screen = document.querySelector(SCREEN);
+      const key = screen && Object.keys(screen).find((k) => k.startsWith("__reactFiber$"));
+      for (let fiber = key && screen[key], up = 0; fiber && up < 20; fiber = fiber.return, up++) {
+        const { item, libraryId } = fiber.memoizedProps || {};
+        if (item?.type !== "series" || !item.content_id) continue;
+        const path = `/item/${encodeURIComponent(item.content_id)}`;
+        if (location.pathname === path || location.pathname === `/item/${item.content_id}`) return null;
+        return libraryId === undefined ? path : `${path}?libraryId=${libraryId}`;
+      }
+      return null;
+    }
+
+    function scan() {
+      const back = location.pathname.startsWith("/item/") && document.querySelector(BACK);
+      const href = back && seriesPage();
+      let link = document.querySelector(`[${MARK}]`);
+      if (!href) return link?.remove();
+      if (link?.parentElement !== back.parentElement) {
+        link?.remove();
+        link = document.createElement("a");
+        link.setAttribute(MARK, "");
+        link.className = "glass glass-hover text-foreground absolute z-20 rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap";
+        link.textContent = "Series Page";
+        back.parentElement.append(link);
+      }
+      if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+      link.style.left = `${back.offsetLeft + back.offsetWidth + 8}px`;
+      link.style.top = `${back.offsetTop + (back.offsetHeight - link.offsetHeight) / 2}px`;
+    }
+
+    document.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest?.(`[${MARK}]`);
+      if (!link) return;
+      event.preventDefault();
+      // Silo's router reads the address again on popstate.
+      history.pushState(null, "", link.getAttribute("href"));
+      dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      scrollTo(0, 0);
+    });
+
+    const start = () => {
+      new MutationObserver(scan).observe(document.body, { childList: true, subtree: true, characterData: true });
+      window.addEventListener("resize", scan);
+      scan();
+    };
+    if (document.body) start();
+    else window.addEventListener("DOMContentLoaded", start, { once: true });
+  };
+  try {
+    contextBridge.executeInMainWorld({ func: install });
+  } catch (err) {
+    console.warn("[zephyr] couldn't add the Series Page button:", err);
+  }
 }
 
 // ── Episodes in rows ────────────────────────────────────────────────────────

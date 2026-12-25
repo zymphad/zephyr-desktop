@@ -27,6 +27,7 @@ server ships them. On top of that it adds what a browser tab can't:
 - **Desktop media controls.** Play/pause/next from keyboard media keys and the KDE Plasma
   media applet over MPRIS.
 - **Episodes in rows.** A season's episodes are five across and three rows high, and the rest scroll down. Small windows fit fewer across.
+- **Series Page button.** The pages of an episode and of a season lead straight back to the series.
 - **Dual Audio badge.** Posters and episodes with both English and another audio language say so below
   their other badges.
 - **Zephyr's version in Silo's admin panel**, at the foot of the sidebar under the server's build.
