@@ -36,7 +36,7 @@ if (location.protocol === "file:") {
 } else if (location.protocol === "https:" || location.protocol === "http:") {
   if (ipcRenderer.sendSync("silo:compatiblePlayback")) guardPlaybackCapabilities();
   addOpenFileSource();
-  addToCollectionMenu();
+  addLibraryActions();
   addVersionToAdmin();
   addZephyrToAdmin();
   makeBackGoBack();
@@ -307,16 +307,23 @@ function addOpenFileSource() {
   else window.addEventListener("DOMContentLoaded", start, { once: true });
 }
 
-// ── Add to Collection ───────────────────────────────────────────────────────
-// Silo offers it only on a title's own page. Zephyr adds it to the ⋮ menu on
-// posters too, in the library and everywhere else, after "Add to Watchlist".
-// The window it opens does what Silo's does: a tick saves at once.
-function addToCollectionMenu() {
+// ── Add to Collection, and scanning from the sidebar ────────────────────────
+// Silo offers Add to Collection only on a title's own page. Zephyr adds it to
+// the ⋮ menu on posters too, in the library and everywhere else, after "Add to
+// Watchlist". The window it opens does what Silo's does: a tick saves at once.
+//
+// A right click on a library in the sidebar opens a menu that scans it, as the
+// admin panel's list of libraries does. Only admins get it.
+function addLibraryActions() {
   // Runs in the page's own world, where React's data and Silo's requests are.
   const install = () => {
     const MARK = "data-zephyr-collection";
     const ICON =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>';
+    const SCAN_ICON =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-muted-foreground size-4 shrink-0"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>';
+    const STOP_ICON =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-muted-foreground size-4 shrink-0"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>';
     const CSS_TEXT = `
       dialog {
         box-sizing: border-box; width: min(32.5rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); margin: auto; padding: 1.5rem;
@@ -369,9 +376,12 @@ function addToCollectionMenu() {
       return null;
     }
 
+    /** Silo's store of what it has read from the server. */
+    const queriesOf = (element) => fromReact(element, (props) => props.client?.invalidateQueries && props.client);
+
     async function request(queries, method, path, body) {
       const send = () =>
-        fetch(`/api/v2/collections${path}`, {
+        fetch(`/api/v2/${path}`, {
           method,
           headers: { ...headers, ...(body && { "Content-Type": "application/json" }) },
           body: body && JSON.stringify(body),
@@ -394,7 +404,7 @@ function addToCollectionMenu() {
     };
 
     function openDialog({ id, title }, queries) {
-      const ask = (...args) => request(queries, ...args);
+      const ask = (method, path, body) => request(queries, method, `collections${path}`, body);
       const item = encodeURIComponent(id);
       const host = make("div");
       const status = make("p", { textContent: "Loading your collections…" });
@@ -498,7 +508,7 @@ function addToCollectionMenu() {
         if (!after) continue;
         const title = fromReact(after, (props) => props.contentId && props.mediaType && { id: props.contentId, type: props.mediaType, title: props.itemTitle });
         if (!title || title.type === "season" || title.type === "episode") continue;
-        const queries = fromReact(after, (props) => props.client?.invalidateQueries && props.client);
+        const queries = queriesOf(after);
         const button = make("button", { type: "button", className: after.className, tabIndex: -1 });
         button.setAttribute("role", "menuitem");
         button.setAttribute(MARK, "");
@@ -518,6 +528,84 @@ function addToCollectionMenu() {
       }
     }
 
+    // Silo's own look for menus.
+    const PANEL = "border-border bg-popover text-popover-foreground z-50 rounded-md border shadow-md";
+    let notice = null;
+    function say(text) {
+      notice?.remove();
+      notice = make("div", { className: `${PANEL} fixed px-4 py-3 text-sm`, textContent: text });
+      notice.setAttribute("role", "status");
+      Object.assign(notice.style, { right: "1.5rem", bottom: "1.5rem", maxWidth: "24rem" });
+      document.body.append(notice);
+      const mine = notice;
+      setTimeout(() => mine.remove(), 5000);
+    }
+
+    let closeMenu = null;
+    function openLibraryMenu(link, id, at) {
+      closeMenu?.();
+      const name = link.textContent.trim();
+      const queries = queriesOf(link);
+      // The server keeps this list up to date for admins.
+      const scanning = (queries?.getQueryData(["admin", "activeScans"]) || []).some((run) => String(run.library_id) === id);
+      const item = make("button", {
+        type: "button",
+        className: "focus:bg-accent focus:text-accent-foreground flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none",
+      });
+      item.setAttribute("role", "menuitem");
+      item.innerHTML = scanning ? STOP_ICON : SCAN_ICON;
+      item.append(scanning ? "Stop Scan" : "Scan Library");
+      const menu = make("div", { className: `${PANEL} fixed p-1`, ariaLabel: name, tabIndex: -1 }, item);
+      menu.setAttribute("role", "menu");
+      menu.style.minWidth = "8rem";
+      // A click beside the menu closes it and does nothing else.
+      const beside = make("div", { className: "fixed inset-0 z-50" });
+      document.body.append(beside, menu);
+      menu.style.left = `${Math.min(at.x, innerWidth - menu.offsetWidth - 8)}px`;
+      menu.style.top = `${Math.min(at.y, innerHeight - menu.offsetHeight - 8)}px`;
+      item.focus({ preventScroll: true });
+
+      const close = () => {
+        closeMenu = null;
+        beside.remove();
+        menu.remove();
+        removeEventListener("blur", close);
+        removeEventListener("resize", close);
+      };
+      closeMenu = close;
+      addEventListener("blur", close);
+      addEventListener("resize", close);
+      for (const type of ["click", "contextmenu", "wheel"]) beside.addEventListener(type, close, { passive: true });
+      for (const el of [beside, menu]) el.addEventListener("contextmenu", (event) => event.preventDefault());
+      menu.addEventListener("keydown", (event) => {
+        event.stopPropagation(); // Silo's own shortcuts
+        if (event.key !== "Escape" && event.key !== "Tab") return;
+        event.preventDefault();
+        close();
+        link.focus({ preventScroll: true });
+      });
+      item.addEventListener("click", async () => {
+        close();
+        try {
+          await request(queries, "POST", scanning ? "scan/cancel" : "scan", { library_id: id });
+          say(scanning ? `Stopping the scan of ${name}.` : `Scanning ${name}. New files show up as they are found.`);
+        } catch (err) {
+          say(`Couldn't ${scanning ? "stop the scan of" : "scan"} ${name}: ${err.message}`);
+        }
+      });
+    }
+
+    document.addEventListener("contextmenu", (event) => {
+      const link = event.target.closest?.('aside a[href^="/library/"]');
+      const id = link && /^\/library\/(\d+)$/.exec(new URL(link.href).pathname)?.[1];
+      // Silo shows this link to those who may scan.
+      if (!id || !headers || !link.closest("aside").querySelector('a[href="/admin"]')) return;
+      event.preventDefault();
+      // The keyboard's menu key gives the middle of the link, or nothing.
+      const box = link.getBoundingClientRect();
+      openLibraryMenu(link, id, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: box.left + 12, y: box.bottom });
+    });
+
     const start = () => {
       new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
       scan();
@@ -528,7 +616,7 @@ function addToCollectionMenu() {
   try {
     contextBridge.executeInMainWorld({ func: install });
   } catch (err) {
-    console.warn("[zephyr] couldn't add Add to Collection:", err);
+    console.warn("[zephyr] couldn't add Add to Collection and the scan menu:", err);
   }
 }
 
