@@ -31,6 +31,8 @@ const textSizeSetting = require("./textsize");
 
 const APP_ID = "io.github.zymphad.Zephyr";
 const APP_NAME = "Zephyr";
+// npm allows three numbers only, so 0.3.4.1 is 0.3.4-1 in package.json.
+const VERSION = app.getVersion().replace(/-(\d+)$/, ".$1");
 const BG = "#141417"; // matches the Silo web client's dark page colour, so nothing flashes white.
 const ICON_PATH = path.join(__dirname, "..", "assets", "silo", "icon-256.png");
 const CONNECT_PAGE = path.join(__dirname, "connect", "index.html");
@@ -521,7 +523,7 @@ function fromLocalPage(event) {
 }
 
 ipcMain.on("silo:version", (event) => {
-  event.returnValue = app.getVersion();
+  event.returnValue = VERSION;
 });
 ipcMain.on("silo:compatiblePlayback", (event) => {
   event.returnValue = store.get("compatiblePlayback") !== false;
@@ -567,7 +569,7 @@ ipcMain.handle("silo:remove", (event, id) => {
 
 ipcMain.handle("silo:info", () => ({
   name: APP_NAME,
-  version: app.getVersion(),
+  version: VERSION,
   electron: process.versions.electron,
   chrome: process.versions.chrome,
 }));
