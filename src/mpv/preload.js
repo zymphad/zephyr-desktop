@@ -82,6 +82,10 @@ function installMpvElement(bridge) {
         "client_selected_audio_track_v1",
         "client_managed_dynamic_range_v1",
       ]);
+      // Silo claims HDR and Dolby Vision for repackaged streams only, and would
+      // have the server repackage such a file.
+      const range = body.client_playback_context.output?.hdr_details;
+      if (range) delivery.hdr_details = range;
     }
     return true;
   }
@@ -111,6 +115,23 @@ function installMpvElement(bridge) {
     plannedAudio = Number.isInteger(index) ? index : null;
   }
 
+  /**
+   * Silo's player hands an HDR original with this reason to a decoder of its
+   * own, which this page doesn't have, and then asks for a repackaged stream.
+   * Under the reason of any other original it goes to the <video> element: mpv.
+   */
+  async function sendOriginalToMpv(response) {
+    if (!response.ok) return response;
+    const text = await response.clone().text();
+    if (!text.includes('"client_managed_dynamic_range"')) return response;
+    const body = text.replaceAll('"client_managed_dynamic_range"', '"validated_original_playback"');
+    const { status, statusText } = response;
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    headers.delete("content-encoding");
+    return new Response(body, { status, statusText, headers });
+  }
+
   /** The stream in the file mpv plays that holds this subtitle track, or null when mpv has to be given one. */
   function subtitleStream(from, index) {
     if (from?.delivery !== "original_http" || from.subtitle?.mode === "burn_in") return null;
@@ -136,7 +157,8 @@ function installMpvElement(bridge) {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
     const spared = await spareSubtitleDownload(url);
     if (spared) return spared;
-    const response = await nativeFetch.call(this, input, request);
+    let response = await nativeFetch.call(this, input, request);
+    if (isPlayback) response = await sendOriginalToMpv(response);
     if (isPlayback && response.ok) {
       await response
         .clone()

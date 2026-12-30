@@ -94,13 +94,16 @@ clears it.
 *Settings → HDR on HDR Screens* turns HDR output off, from the next video on. While HDR is shown, plain
 text subtitles use Silo's *HDR* or *Dolby Vision* subtitle brightness.
 
+On its own, Silo's player would have the server repackage HDR and Dolby Vision films. Zephyr reports that
+the original can be played, and `sendOriginalToMpv` keeps Silo from handing it to its browser decoder.
+
 Dolby Vision is shown as HDR. Silage's switch of the monitor into Dolby Vision mode needs a modified
 KWin, so Zephyr doesn't have it.
 
 ## When mpv isn't used
 
 - *Settings → Play Videos with mpv* is off, or mpv isn't installed (outside the Flatpak).
-- Watch Parties, which stay in Silo's own player.
+- Watch Parties and Live TV channels, which stay in Silo's own player.
 - mpv can't open its window. Zephyr then uses Silo's player until it is restarted.
 
 ## Your own mpv options
