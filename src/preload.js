@@ -86,7 +86,7 @@ function guardPlaybackCapabilities() {
   const watchForMissingPicture = () => {
     const flagged = new WeakMap();
     setInterval(() => {
-      if (!location.pathname.startsWith("/watch/")) return;
+      if (!/^\/(live\/)?watch(\/|$)/.test(location.pathname)) return;
       for (const v of document.querySelectorAll("video")) {
         const src = v.currentSrc || v.src;
         if (!src || flagged.get(v) === src) continue;
@@ -145,11 +145,11 @@ function playWithMpv() {
       return false;
     };
     // Nor may it start a second playback on the server in that moment.
-    // Watch Parties do play in this window.
+    // Watch Parties and TV channels do play in this window.
     const fetch = window.fetch;
     window.fetch = function (input, init) {
       const starts = typeof init?.body === "string" && init.body.includes('"client_playback_context"');
-      if (starts && !passThrough && !/^\/(watch|rooms)\//.test(location.pathname)) {
+      if (starts && !passThrough && !/^\/(watch|rooms|live)(\/|$)/.test(location.pathname)) {
         return Promise.reject(new DOMException("Zephyr plays this with mpv.", "AbortError"));
       }
       return fetch.call(this, input, init);

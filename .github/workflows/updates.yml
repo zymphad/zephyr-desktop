@@ -29,7 +29,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Flatpak tooling
         run: |
@@ -44,9 +44,9 @@ jobs:
       - name: Make the update repository
         run: ./flatpak/make-update-repo.sh zephyr.flatpak site "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

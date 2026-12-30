@@ -73,8 +73,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/FFmpeg/FFmpeg.git
-        tag: n8.1.4
-        commit: b591b1fc0f69af869a2462963b96ef8aeeb456b6
+        tag: n9.1
+        commit: 74e4393595cf2b5857f0da925c4e0dd74ea306e5
   - name: libass
     config-opts: [--disable-shared, --enable-static, --with-pic, --disable-libunibreak]
     cleanup: ['*']

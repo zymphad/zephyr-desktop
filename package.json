@@ -36,7 +36,7 @@
     }
   },
   "devDependencies": {
-    "electron": "^45.8.2",
+    "electron": "^45.8.3",
     "electron-builder": "^26.0.0"
   },
   "desktopName": "io.github.zymphad.Zephyr.desktop",
