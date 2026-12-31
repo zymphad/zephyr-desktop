@@ -11,7 +11,6 @@ const state = {
   selected: new Set(),
   sort: { key: "name", desc: false },
   showHidden: false,
-  filter: "",
   silo: { hasApiKey: false, rescan: true, mappings: [], nas: [], server: null },
   places: { libraries: [], nas: [], mounts: [] },
   lastClicked: null,
@@ -90,7 +89,7 @@ function crumbsOf(loc) {
 }
 
 function visibleEntries() {
-  const f = state.filter.toLowerCase();
+  const f = $("filter").value.toLowerCase(); // as typed, also in the moment before the list follows
   const list = state.entries.filter((e) => (state.showHidden || !e.hidden) && (!f || e.name.toLowerCase().includes(f)));
   const { key, desc } = state.sort;
   list.sort((a, b) => {
@@ -475,7 +474,7 @@ async function load(dir, keepSelection = false) {
       for (const p of [...state.selected]) if (!present.has(p)) state.selected.delete(p);
     }
     if (changedDir) {
-      $("filter").value = state.filter = "";
+      $("filter").value = "";
       // Numbers meant for one folder's season would be wrong in the next.
       $("r-season").value = $("r-start").value = "";
       $("r-step").value = "1";
@@ -1188,10 +1187,7 @@ $("hidden").addEventListener("change", (e) => {
 });
 $("filter").addEventListener(
   "input",
-  debounce((e) => {
-    state.filter = e.target.value;
-    render();
-  }, 120),
+  debounce(render, 120),
 );
 $("select-all").addEventListener("change", (e) => {
   const list = visibleEntries();
