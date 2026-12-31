@@ -239,8 +239,15 @@ function wireWebContents(wc) {
     showConnect(`Could not open ${currentServer ? currentServer.url : url}: ${desc}`);
   });
 
+  let lastCrash = -Infinity;
   wc.on("render-process-gone", (_e, details) => {
     if (details.reason === "clean-exit") return;
+    console.error(`[zephyr] page stopped: ${details.reason} (${details.exitCode})`);
+    // Open the same page again. Ask only when it keeps stopping.
+    const now = Date.now();
+    const again = now - lastCrash < 60_000;
+    lastCrash = now;
+    if (!again) return wc.reload();
     const choice = dialog.showMessageBoxSync(win, {
       type: "error",
       title: APP_NAME,

@@ -48,6 +48,23 @@
     return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
+  const SUBTITLE = /\.(srt|ass|ssa|vtt|sub|idx|sup|smi)$/i;
+  const LANGUAGES =
+    "en eng english es spa spanish pt por portuguese fr fre fra french de ger deu german it ita italian nl dut nld dutch " +
+    "ja jpn japanese ko kor korean zh chi zho chinese chs cht ru rus russian uk ukr pl pol polish cs cze ces sk slo slk " +
+    "hu hun ro rum ron bg bul el gre ell tr tur turkish ar ara arabic he heb hebrew hi hin hindi th tha thai vi vie id ind " +
+    "ms may msa tl fil tgl sv swe swedish no nor nb nob nn da dan danish fi fin finnish is ice isl et est lv lav lt lit " +
+    "hr hrv sr srp sl slv sq ca cat eu baq eus gl glg fa per fas ur urd bn ben ta tam te tel ml mal und";
+  const SUBTITLE_TAG = new RegExp(
+    `(?:\\.(?:(?:${LANGUAGES.split(" ").join("|")})(?:-[a-z0-9]{2,4})?|forced|sdh|cc|default|signs|songs|commentary))+$`,
+    "i",
+  );
+
+  /** ".en.forced" of "Show S01E01.en.forced.srt", which players need to name the subtitles. */
+  function subtitleTag(base, ext) {
+    return SUBTITLE.test(ext) ? (SUBTITLE_TAG.exec(base) || [""])[0] : "";
+  }
+
   /**
    * Drops what an empty token leaves behind, so a title without a year or ID
    * gets "Film" rather than "Film () {tmdb-}".
@@ -77,6 +94,7 @@
    *     Unknown {…} stays literal, so "{tvdb-{tvdb}}" gives "{tvdb-81189}".
    *   caseMode: "keep" | "lower" | "upper" | "title"
    *   keepExt (default true): keep the original extension
+   *   ignoreCase (bool): names that differ only in case are the same, as on a NAS
    *   spacesToDots / dotsToSpaces (bool)
    * @returns {{from: string, to: string, error?: string, changed: boolean}[]}
    */
@@ -136,13 +154,15 @@
       else if (r.caseMode === "upper") next = next.toUpperCase();
       else if (r.caseMode === "title") next = titleCase(next);
       next = next.trim();
-      if (r.keepExt) next += ext;
+      // {name} still has the subtitle language in it; other templates would lose it.
+      if (r.keepExt) next += (/\{name\}/.test(r.template) ? "" : subtitleTag(base, ext)) + ext;
 
       let error = ruleError || null;
-      if (!error) {
+      if (!error && next !== file.name) {
         if (!next || next === "." || next === "..") error = "Empty name";
         else if (INVALID.test(next)) error = "Contains / ";
         else if (SMB_UNSAFE.test(next)) error = 'NAS shares refuse \\ : * ? " < > |';
+        else if (/[. ]$/.test(next)) error = "NAS shares refuse names that end with a dot or space";
         else if (Buffer_byteLength(next) > 255) error = "Name too long";
       }
       return { from: file.name, to: next, changed: next !== file.name, error };
@@ -151,7 +171,7 @@
     // Two files may not end up with the same name.
     const seen = new Map();
     for (const row of out) {
-      const key = row.to;
+      const key = r.ignoreCase ? row.to.toLowerCase() : row.to;
       if (seen.has(key)) {
         row.error = row.error || "Duplicate name";
         seen.get(key).error = seen.get(key).error || "Duplicate name";

@@ -213,6 +213,10 @@ function register({ store, getServer, getWindow, background, preload, onPage }) 
     onPage(view.webContents);
     view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     view.webContents.on("will-navigate", (e) => e.preventDefault());
+    // Start over in the folder that was open if the page ever stops.
+    view.webContents.on("render-process-gone", (_e, { reason }) => {
+      if (reason !== "clean-exit") view.webContents.reload();
+    });
     view.webContents.loadFile(path.join(__dirname, "files", "index.html"));
     return view;
   }
@@ -339,43 +343,60 @@ function register({ store, getServer, getWindow, background, preload, onPage }) 
     }),
   );
 
-  // Renames in two steps (to temporary names, then to the final ones) so that
-  // swaps such as "b → a, a → b" work, and never overwrites anything.
+  // Never overwrites anything. Names that another file in the batch still has,
+  // as in the swap "b → a, a → b", are freed first through temporary names.
   ipcMain.handle(
     "files:rename",
     guard(async (_event, dir, pairs) => {
       dir = location(dir);
+      const at = (name) => storage.join(dir, name);
+      // NAS shares ignore case: "Film.mkv" and "film.mkv" are the same file there.
+      const same = storage.isSmb(dir) ? (n) => n.toLowerCase() : (n) => n;
       pairs = pairs.filter((p) => p && p.from !== p.to);
-      const fromSet = new Set(pairs.map((p) => p.from));
-      const toSet = new Set();
-      for (const { from, to } of pairs) {
-        for (const n of [from, to]) {
+      const froms = new Set(pairs.map((p) => same(String(p.from))));
+      const tos = new Map();
+      for (const pair of pairs) {
+        for (const n of [pair.from, pair.to]) {
           if (typeof n !== "string" || !n || n === "." || n === ".." || NAME_INVALID.test(n)) throw new Error(`Invalid name: ${n}`);
         }
-        if (toSet.has(to)) throw new Error(`Two files would be named "${to}".`);
-        toSet.add(to);
-        if (!fromSet.has(to) && (await files.exists(storage.join(dir, to)))) throw new Error(`"${to}" already exists in this folder.`);
+        if (tos.has(same(pair.to))) throw new Error(`Two files would be named "${pair.to}".`);
+        tos.set(same(pair.to), pair);
+      }
+      const taken = new Set((await files.list(dir)).map((e) => same(e.name)));
+      for (const { to } of pairs) {
+        if (!froms.has(same(to)) && taken.has(same(to))) throw new Error(`"${to}" already exists in this folder.`);
       }
 
       const tag = crypto.randomBytes(4).toString("hex");
+      const direct = [];
       const staged = [];
       const results = [];
       for (const [i, pair] of pairs.entries()) {
+        const claimedBy = tos.get(same(pair.from));
+        if (!claimedBy || claimedBy === pair) {
+          direct.push({ ...pair, now: pair.from });
+          continue;
+        }
         const temp = `.zephyr-rename-${tag}-${i}`;
         try {
-          await files.renameOne(storage.join(dir, pair.from), storage.join(dir, temp));
-          staged.push({ ...pair, temp });
+          await files.renameOne(at(pair.from), at(temp));
+          staged.push({ ...pair, now: temp });
         } catch (err) {
           results.push({ ...pair, ok: false, error: err.message });
         }
       }
-      for (const s of staged) {
+      for (const { from, to, now } of [...staged, ...direct]) {
         try {
-          await files.renameOne(storage.join(dir, s.temp), storage.join(dir, s.to));
-          results.push({ from: s.from, to: s.to, ok: true });
+          await files.renameOne(at(now), at(to));
+          results.push({ from, to, ok: true });
         } catch (err) {
-          await files.renameOne(storage.join(dir, s.temp), storage.join(dir, s.from)).catch(() => {});
-          results.push({ from: s.from, to: s.to, ok: false, error: err.message });
+          let error = err.message;
+          if (now !== from) {
+            await files.renameOne(at(now), at(from)).catch(() => {
+              error += ` It is now called "${now}" (a hidden file).`;
+            });
+          }
+          results.push({ from, to, ok: false, error });
         }
       }
       return results;
@@ -448,8 +469,11 @@ function register({ store, getServer, getWindow, background, preload, onPage }) 
     guard(async () => {
       const libs = await libraries();
       const s = settings();
+      // A NAS that is off would otherwise be tried again for every folder.
+      const shares = s.nas.map((n) => `smb://${n.host}/${n.share}`);
+      const answers = await Promise.all(shares.map((share) => files.isDir(share)));
       const places = [
-        ...s.nas.map((n) => `smb://${n.host}/${n.share}`),
+        ...shares.filter((_share, i) => answers[i]),
         ...(await detectMounts()).map((m) => m.location),
       ];
       const rows = [];

@@ -292,9 +292,9 @@ function render() {
   all.checked = list.length > 0 && selVisible === list.length;
   all.indeterminate = selVisible > 0 && selVisible < list.length;
 
-  const n = state.selected.size;
-  $("actionbar").hidden = n === 0;
-  $("selection-count").textContent = `${n} selected`;
+  // Actions only touch what the list shows, so only that is counted.
+  $("actionbar").hidden = selVisible === 0;
+  $("selection-count").textContent = `${selVisible} selected`;
   if (!$("rename-panel").hidden) renderPreview();
 }
 
@@ -455,10 +455,14 @@ function restorePlace() {
   if (r.top < view.top + header || r.bottom > view.bottom) row.scrollIntoView({ block: "center", inline: "nearest" });
 }
 
+let loadCount = 0;
+
 async function load(dir, keepSelection = false) {
+  const turn = ++loadCount;
   $("loading").hidden = false;
   try {
     const res = await api.list(dir);
+    if (turn !== loadCount) return false; // another folder was opened meanwhile
     const changedDir = res.dir !== state.dir;
     const from = state.dir;
     if (changedDir && from) scrollPositions.set(from, document.querySelector(".listing").scrollTop);
@@ -481,10 +485,10 @@ async function load(dir, keepSelection = false) {
     if (changedDir) restorePlace();
     return true;
   } catch (err) {
-    toast(`Couldn't open ${dir}: ${cleanError(err)}`, "error", 9000);
+    if (turn === loadCount) toast(`Couldn't open ${plainPath(dir)}: ${cleanError(err)}`, "error", 9000);
     return false;
   } finally {
-    $("loading").hidden = true;
+    if (turn === loadCount) $("loading").hidden = true;
   }
 }
 
@@ -572,8 +576,14 @@ async function moveSelected() {
   } catch (err) {
     toast(`Couldn't move: ${cleanError(err)}`, "error", 10000);
   } finally {
-    await load(from, true);
+    await reloadAfter(from);
   }
+}
+
+/** Shows a folder's new contents after a change, unless another one was opened meanwhile. */
+async function reloadAfter(dir) {
+  if (state.dir === dir) await load(dir, true);
+  else $("loading").hidden = true;
 }
 
 // ── delete / trash ────────────────────────────────────────────────────────
@@ -591,19 +601,26 @@ function confirmDialog(title, body, okLabel) {
 }
 
 async function trashSelected() {
-  const paths = [...state.selected];
+  const paths = selectedEntries().map((e) => e.path);
   if (!paths.length) return;
-  if (state.dir.startsWith("smb://")) return deleteSelected();
-  const res = await api.trash(paths);
-  if (res.done.length) toast(`Moved ${res.done.length} item${res.done.length === 1 ? "" : "s"} to the Trash.`, "ok");
-  if (res.failed.length) toast(`${res.failed.length} couldn't go to the Trash: ${res.failed[0].error}`, "error", 10000);
-  await load(state.dir, true);
-  if (res.done.length) rescanAfterChange(state.dir);
+  const dir = state.dir;
+  if (dir.startsWith("smb://")) return deleteSelected();
+  try {
+    const res = await api.trash(paths);
+    if (res.done.length) toast(`Moved ${res.done.length} item${res.done.length === 1 ? "" : "s"} to the Trash.`, "ok");
+    if (res.failed.length) toast(`${res.failed.length} couldn't go to the Trash: ${res.failed[0].error}`, "error", 10000);
+    if (res.done.length) rescanAfterChange(dir);
+  } catch (err) {
+    toast(`Couldn't move to the Trash: ${cleanError(err)}`, "error", 10000);
+  } finally {
+    await reloadAfter(dir);
+  }
 }
 
 async function deleteSelected() {
   const entries = selectedEntries();
   if (!entries.length) return;
+  const dir = state.dir;
   const names = entries.slice(0, 8).map((e) => `• ${e.name}${e.isDir ? "/" : ""}`).join("\n");
   const more = entries.length > 8 ? `\n…and ${entries.length - 8} more` : "";
   const nasNote = state.dir.startsWith("smb://")
@@ -617,11 +634,16 @@ async function deleteSelected() {
   );
   if (!ok) return;
   $("loading").hidden = false;
-  const res = await api.delete(entries.map((e) => e.path));
-  if (res.done.length) toast(`Deleted ${res.done.length} item${res.done.length === 1 ? "" : "s"}.`, "ok");
-  if (res.failed.length) toast(`Couldn't delete ${res.failed.length}: ${res.failed[0].error}`, "error", 10000);
-  await load(state.dir, true);
-  if (res.done.length) rescanAfterChange(state.dir);
+  try {
+    const res = await api.delete(entries.map((e) => e.path));
+    if (res.done.length) toast(`Deleted ${res.done.length} item${res.done.length === 1 ? "" : "s"}.`, "ok");
+    if (res.failed.length) toast(`Couldn't delete ${res.failed.length}: ${res.failed[0].error}`, "error", 10000);
+    if (res.done.length) rescanAfterChange(dir);
+  } catch (err) {
+    toast(`Couldn't delete: ${cleanError(err)}`, "error", 10000);
+  } finally {
+    await reloadAfter(dir);
+  }
 }
 
 // ── rename panel ──────────────────────────────────────────────────────────
@@ -650,11 +672,14 @@ function rules() {
 function currentPreview() {
   const parentName = state.dir ? state.dir.split("/").filter(Boolean).pop() || "" : "";
   const files = selectedEntries().map((e) => ({ name: e.name, isDir: e.isDir, parent: parentName }));
-  const rows = preview(files, rules());
+  // NAS shares ignore case: "Film.mkv" and "film.mkv" are the same file there.
+  const ignoreCase = !!state.dir?.startsWith("smb://");
+  const same = (name) => (ignoreCase ? name.toLowerCase() : name);
+  const rows = preview(files, { ...rules(), ignoreCase });
   // A new name that matches a file that isn't being renamed would overwrite it.
   const renaming = new Set(files.map((f) => f.name));
-  const others = new Set(state.entries.filter((e) => !renaming.has(e.name)).map((e) => e.name));
-  for (const r of rows) if (r.changed && !r.error && others.has(r.to)) r.error = "A file with this name already exists";
+  const others = new Set(state.entries.filter((e) => !renaming.has(e.name)).map((e) => same(e.name)));
+  for (const r of rows) if (r.changed && !r.error && others.has(same(r.to))) r.error = "A file with this name already exists";
   return rows;
 }
 
@@ -714,7 +739,7 @@ function renderPreview() {
 }
 
 function openRename() {
-  if (!state.selected.size) return;
+  if (!selectedEntries().length) return;
   $("rename-panel").hidden = false;
   renderPreview();
   $("r-find").focus();
@@ -724,16 +749,17 @@ async function applyRename() {
   const rows = currentPreview().filter((r) => r.changed);
   if (!rows.length || rows.some((r) => r.error)) return;
   $("r-apply").disabled = true;
+  const dir = state.dir;
   try {
-    const results = await api.rename(state.dir, rows.map((r) => ({ from: r.from, to: r.to })));
+    const results = await api.rename(dir, rows.map((r) => ({ from: r.from, to: r.to })));
     const ok = results.filter((r) => r.ok);
     const bad = results.filter((r) => !r.ok);
     if (ok.length) toast(`Renamed ${ok.length} item${ok.length === 1 ? "" : "s"}.`, "ok");
     if (bad.length) toast(`${bad.length} couldn't be renamed: ${bad[0].error}`, "error", 10000);
     // Keep the renamed files selected so another pass is easy.
-    state.selected = new Set(ok.map((r) => `${state.dir.replace(/\/$/, "")}/${r.to}`));
-    await load(state.dir, true);
-    if (ok.length) rescanAfterChange(state.dir);
+    if (state.dir === dir) for (const r of ok) state.selected.add(`${dir.replace(/\/$/, "")}/${r.to}`);
+    await reloadAfter(dir);
+    if (ok.length) rescanAfterChange(dir);
   } catch (err) {
     toast(cleanError(err), "error", 10000);
   } finally {

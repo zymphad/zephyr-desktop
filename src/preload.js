@@ -39,11 +39,26 @@ if (location.protocol === "file:") {
   addLibraryActions();
   addVersionToAdmin();
   addZephyrToAdmin();
+  drawWholePages();
   makeBackGoBack();
   addSeriesPageButton();
   showEpisodesInRows();
   markDualAudio();
   if (window.top === window && ipcRenderer.sendSync("mpv:enabled")) playWithMpv();
+}
+
+// ── Page crash ──────────────────────────────────────────────────────────────
+// Silo lets the browser skip drawing sections that are off screen
+// (content-visibility). Since Electron 45.8.2, Chromium stops the whole page
+// when it finds a size container whose styles it skipped and never finished,
+// which needs such a section. The sections are drawn right away instead; the
+// containment that content-visibility brings along stays, as Silo relies on it.
+function drawWholePages() {
+  const SECTIONS = '.media-carousel, .detail-supporting-content > *, [class*="[content-visibility:auto]"]';
+  const start = () =>
+    webFrame.insertCSS(`:is(${SECTIONS}) { content-visibility: visible !important; contain: layout style paint; }`);
+  if (document.head) start();
+  else window.addEventListener("DOMContentLoaded", start, { once: true });
 }
 
 // ── Compatible playback ─────────────────────────────────────────────────────

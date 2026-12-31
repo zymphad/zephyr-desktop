@@ -78,3 +78,25 @@ test("an episode's video and subtitles are counted once", () => {
   const rows = preview(files, { template: "{se}", start: "5" });
   assert.deepEqual(rows.map((r) => r.to), ["S01E05.mkv", "S01E05.srt", "S01E06.mkv", "S01E06.srt"]);
 });
+
+test("keeps the language of subtitle files", () => {
+  const names = (files, rules) => preview(files.map((name) => ({ name })), rules).map((r) => r.to);
+  const rules = { template: "{title} {se}", show: "Show" };
+  assert.deepEqual(
+    names(["s.s01e01.720p.mkv", "s.s01e01.720p.en.srt", "s.s01e01.720p.es.forced.srt", "s.s01e01.pt-BR.ass", "s.s01e01.web.srt"], rules),
+    ["Show S01E01.mkv", "Show S01E01.en.srt", "Show S01E01.es.forced.srt", "Show S01E01.pt-BR.ass", "Show S01E01.srt"],
+  );
+  assert.deepEqual(names(["Film.en.srt", "Film.en.mkv"], { template: "{name}" }), ["Film.en.srt", "Film.en.mkv"]);
+});
+
+test("on a NAS, names that differ only in case are the same", () => {
+  const files = [{ name: "a.mkv" }, { name: "b.mkv" }];
+  const rules = { template: "{name}", regex: true, find: "^b$", replace: "A" };
+  assert.equal(preview(files, { ...rules, ignoreCase: true })[1].error, "Duplicate name");
+  assert.equal(preview(files, rules)[1].error, null);
+});
+
+test("a name that stays as it is, is never a problem", () => {
+  assert.equal(preview([{ name: "S.W.A.T.", isDir: true }], { template: "{name}" })[0].error, null);
+  assert.match(preview([{ name: "Vol", isDir: true }], { template: "Vol 1." })[0].error, /dot/);
+});
