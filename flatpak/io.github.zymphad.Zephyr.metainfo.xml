@@ -46,6 +46,11 @@
     <color type="primary" scheme_preference="light">#1718c9</color>
   </branding>
   <releases>
+    <release version="0.3.4.2" date="2026-12-31">
+      <description>
+        <p>The file manager lists every file of large NAS folders, and deleting and renaming on a NAS is more reliable. HDR and Dolby Vision films reach mpv as the original file. A page that stops reopens by itself.</p>
+      </description>
+    </release>
     <release version="0.3.4.1" date="2026-12-26">
       <description>
         <p>Right-click a library in the sidebar to scan it.</p>
