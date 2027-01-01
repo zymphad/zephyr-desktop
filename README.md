@@ -75,8 +75,10 @@ What you can do:
   every file of a type (all NFO files, all JPG images…), every name matching a pattern such as
   `*-thumb.jpg, *.nfo`, or inverts the selection (<kbd>Ctrl</kbd>+<kbd>I</kbd>).
 - **New Folder** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>) creates a folder where you are.
-- **Move…** (<kbd>F6</kbd>) moves the selected files and folders to a folder you pick, on the same NAS
-  share or the same disk. It never overwrites: an item whose name is taken there stays where it was.
+- **Move…** (<kbd>F6</kbd>) moves the selected files and folders to a folder you pick, also in another
+  library. On the same share that is instant. To another share or disk the files are copied, checked and
+  only then removed from the old place, with a progress bar and a Cancel button. Between shares of one NAS
+  the NAS does the copying. Nothing is ever overwritten.
 - **Delete** asks first. Files deleted over SMB are gone for good unless the NAS Recycle Bin is on
   for that share (TOS → Control Panel → Shared Folder). Folders on this computer can use **Move to Trash**.
 - **Batch rename** (<kbd>F2</kbd>) with a live preview: find/replace (plain or regex), a name template

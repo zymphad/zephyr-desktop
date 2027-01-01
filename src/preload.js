@@ -20,6 +20,8 @@ if (location.protocol === "file:") {
       delete: (paths) => ipcRenderer.invoke("files:delete", paths),
       mkdir: (dir, name) => ipcRenderer.invoke("files:mkdir", dir, name),
       move: (paths, toDir) => ipcRenderer.invoke("files:move", paths, toDir),
+      cancelMove: () => ipcRenderer.invoke("files:cancelMove"),
+      onProgress: (cb) => ipcRenderer.on("files:progress", (_e, progress) => cb(progress)),
       rename: (dir, pairs) => ipcRenderer.invoke("files:rename", dir, pairs),
       nasAdd: (cfg) => ipcRenderer.invoke("files:nasAdd", cfg),
       nasRemove: (id) => ipcRenderer.invoke("files:nasRemove", id),
@@ -297,8 +299,13 @@ function addOpenFileSource() {
     btn.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      // Close Silo's menu the way it closes itself on Escape.
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      // Close Silo's menu, and the one it came from, the way they close on
+      // Escape. Silo takes an Escape from outside a menu, or one that can't be
+      // claimed, for "Back" and leaves the page.
+      const escape = (menu) =>
+        menu?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      escape(btn);
+      setTimeout(() => escape(document.querySelector('[role="menu"]')), 100);
       ipcRenderer.invoke("files:openItem", item.id, item.title).catch(() => {});
     });
     matchButton.after(btn);
@@ -536,7 +543,7 @@ function addLibraryActions() {
           event.preventDefault();
           event.stopPropagation();
           // Close Silo's menu the way it closes itself on Escape.
-          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
           setTimeout(() => openDialog(title, queries), 50);
         });
         after.after(button);

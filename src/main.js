@@ -587,7 +587,31 @@ app.on("second-instance", (_event, argv) => {
   if (argv.includes("--files")) files?.open();
   else showWindow();
 });
-app.on("before-quit", () => {
+let stopMoves = false;
+app.on("before-quit", (event) => {
+  // Files on their way to another share are still whole in the old place, but
+  // the unfinished copy has to be cleared away.
+  if (files?.isMoving() && !stopMoves) {
+    event.preventDefault();
+    quitting = false;
+    showWindow();
+    const options = {
+      type: "question",
+      title: APP_NAME,
+      message: "Files are still being moved.",
+      detail: "If you quit now, files that haven't finished stay where they were.",
+      buttons: ["Keep Moving", "Stop and Quit"],
+      defaultId: 0,
+      cancelId: 0,
+    };
+    dialog.showMessageBox(win, options).then(async ({ response }) => {
+      if (response !== 1) return;
+      stopMoves = true;
+      await files.stopMoving();
+      quit();
+    });
+    return;
+  }
   quitting = true;
   remote?.stop();
 });

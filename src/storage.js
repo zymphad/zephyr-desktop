@@ -10,6 +10,7 @@ const posix = require("node:path").posix;
 const { shell } = require("electron");
 const smb2 = require("node-smb2");
 const SmbFile = require("node-smb2/dist/client/File").default;
+const { createTransfer } = require("./transfer");
 const SmbDirectory = require("node-smb2/dist/client/Directory").default;
 
 const SMB_RE = /^smb:\/\/([^/]+)\/([^/]+)(\/.*)?$/i;
@@ -63,13 +64,20 @@ function parent(loc) {
   return format({ ...p, path: posix.dirname(p.path) });
 }
 
+/** An error to show. Marked, so that another connection's run() doesn't try again. */
 function smbError(err) {
+  if (err?.final || err?.cancelled) return err;
+  return Object.assign(describeError(err), { final: true, offline: isOffline(err) });
+}
+
+function describeError(err) {
   const status = err?.header?.status;
   if (status === STATUS_COLLISION) return new Error("A file with that name already exists.");
   if (STATUS_NOT_FOUND.includes(status)) return new Error("Not found on the NAS.");
   if (status === 0xc0000022) return new Error("The NAS refused access (check the share's permissions).");
   if (status === 0xc000006d) return new Error("The NAS rejected the user name or password.");
   if (status === 0xc0000101) return new Error("The folder isn't empty.");
+  if (status === 0xc0000033) return new Error("The NAS doesn't allow this name.");
   if (status === 0xc0000121) return new Error("The NAS won't delete it: the file is marked read-only.");
   if (status === 0xc0000056) return new Error("The NAS is still deleting it.");
   if (status === 0xc000007f) return new Error("The NAS is full.");
@@ -125,7 +133,8 @@ function hangUp(client) {
 }
 
 class SmbPool {
-  constructor(getCredentials) {
+  constructor(getCredentials, requestTimeout = 20000) {
+    this.requestTimeout = requestTimeout;
     this.getCredentials = getCredentials; // (host, share) => {username, password, domain} | null
     this.clients = new Map(); // host -> Promise<{ client, session, closed, trees: Map(share -> Promise<tree>) }>
   }
@@ -136,7 +145,7 @@ class SmbPool {
     if (!entry) {
       const cred = this.getCredentials(host, share);
       if (!cred) throw new Error(`Zephyr has no sign-in for ${host}. Add it under “Connect to NAS”.`);
-      const client = new smb2.Client(host, { connectTimeout: 8000, requestTimeout: 20000 });
+      const client = new smb2.Client(host, { connectTimeout: 8000, requestTimeout: this.requestTimeout });
       entry = signIn(client, cred).then((s) => ({ client, ...s, trees: new Map() }));
       this.clients.set(host, entry);
       entry.catch(() => this.forget(host, entry));
@@ -176,7 +185,7 @@ class SmbPool {
         const e = await entry;
         return await Promise.race([this.tree(e, share).then((tree) => fn(tree, again)), e.closed]);
       } catch (err) {
-        if (err?.header?.status || !entry) throw smbError(err);
+        if (err?.header?.status || err?.final || err?.cancelled || !entry) throw smbError(err);
         const signedIn = await entry.then(() => true, () => false);
         this.forget(host, entry);
         if (again || !signedIn) throw smbError(err);
@@ -254,6 +263,8 @@ async function testSmb({ host, share, username, password, domain }) {
 
 function createStorage({ getCredentials }) {
   const pool = new SmbPool(getCredentials);
+  // Long copies get a connection of their own, so that browsing stays quick.
+  const transferPool = new SmbPool(getCredentials, 120000);
 
   async function list(loc) {
     const p = parse(loc);
@@ -332,15 +343,13 @@ function createStorage({ getCredentials }) {
   }
 
   /**
-   * Moves a file or folder into another folder on the same disk or share. The
-   * NAS does it in place, so nothing is copied and size doesn't matter.
+   * Moves a file or folder into another folder on the same disk or share (see
+   * samePlace). Nothing is copied and size doesn't matter.
    */
   async function moveOne(fromLoc, toDir) {
     const a = parse(fromLoc);
     const b = parse(toDir);
     const name = posix.basename(a.path);
-    const samePlace = a.kind === b.kind && (a.kind === "local" || (a.host === b.host && a.share.toLowerCase() === b.share.toLowerCase()));
-    if (!samePlace) throw new Error("Zephyr can only move within the same NAS share.");
     if (a.path === "/") throw new Error("A whole share can't be moved.");
     // SMB names ignore case.
     const norm = (s) => (a.kind === "smb" ? s.toLowerCase() : s).replace(/\/$/, "");
@@ -348,23 +357,35 @@ function createStorage({ getCredentials }) {
     if (`${norm(b.path)}/`.startsWith(`${norm(a.path)}/`)) throw new Error("A folder can't be moved into itself.");
     const target = join(toDir, name);
     if (await exists(target)) throw new Error(`“${name}” already exists there.`);
-    try {
-      await renameOne(fromLoc, target);
-    } catch (err) {
-      if (err.code === "EXDEV") throw new Error("Zephyr can only move within the same disk.");
-      throw err;
-    }
+    await renameOne(fromLoc, target);
+  }
+
+  /** Whether moveOne can do it. Otherwise it takes a copy, see transfer.js. */
+  async function samePlace(fromLoc, toDir) {
+    const a = parse(fromLoc);
+    const b = parse(toDir);
+    if (a.kind !== b.kind) return false;
+    if (a.kind === "smb") return a.host === b.host && a.share.toLowerCase() === b.share.toLowerCase();
+    const [from, to] = await Promise.all([fsp.lstat(a.path), fsp.stat(b.path)]);
+    return from.dev === to.dev;
+  }
+
+  /** Removes one file or empty folder. */
+  async function removeSingle(loc) {
+    const p = parse(loc);
+    if (p.kind === "local") return (await fsp.lstat(p.path)).isDirectory() ? fsp.rmdir(p.path) : fsp.unlink(p.path);
+    return pool.run(p.host, p.share, (tree, again) =>
+      removeEntry(tree, p.path).catch((err) => {
+        if (!(again && notFound(err))) throw err;
+      }),
+    );
   }
 
   async function removeOne(loc) {
     const p = parse(loc);
     if (p.kind === "local") return fsp.rm(p.path, { recursive: true, force: false });
     if (await isDir(loc)) for (const child of await list(loc)) await removeOne(child.path);
-    return pool.run(p.host, p.share, (tree, again) =>
-      removeEntry(tree, p.path).catch((err) => {
-        if (!(again && notFound(err))) throw err;
-      }),
-    );
+    return removeSingle(loc);
   }
 
   /** Local files go to the desktop Trash; a NAS share has none (its own recycle bin may keep them). */
@@ -374,7 +395,19 @@ function createStorage({ getCredentials }) {
     return shell.trashItem(p.path);
   }
 
-  return { list, exists, isDir, makeDir, moveOne, renameOne, removeOne, trashOne, closeAll: () => pool.closeAll(), drop: (h) => pool.drop(h) };
+  const transfer = createTransfer({
+    files: { list, exists, makeDir, renameOne, removeEntry: removeSingle },
+    paths: { parse, join, basename },
+    run: (host, share, fn) => transferPool.run(host, share, fn),
+    withOpen,
+  });
+
+  const pools = [pool, transferPool];
+  return {
+    list, exists, isDir, makeDir, moveOne, renameOne, removeOne, trashOne, samePlace, transfer,
+    closeAll: () => pools.forEach((p) => p.closeAll()),
+    drop: (h) => pools.forEach((p) => p.drop(h)),
+  };
 }
 
 module.exports = { createStorage, testSmb, parse, format, join, dirname, basename, parent, isSmb };

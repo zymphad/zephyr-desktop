@@ -562,13 +562,16 @@ async function moveSelected() {
     if (state.dir) load(state.dir, true); // a folder may have been created while browsing
     return;
   }
-  $("loading").hidden = false;
+  const far = shareOf(to) !== shareOf(from);
+  if (!far) $("loading").hidden = false; // otherwise the progress bar shows, and browsing goes on
   try {
     const res = await api.move(entries.map((e) => e.path), to);
+    if (res.cancelled) toast("Stopped moving. What hadn't finished stays where it was.", "info");
     if (res.done.length) toast(`Moved ${res.done.length} item${res.done.length === 1 ? "" : "s"} to ${plainPath(to)}.`, "ok");
     if (res.failed.length) {
       const f = res.failed[0];
-      toast(`${res.failed.length} not moved. ${f.path.split("/").pop()}: ${f.error}`, "error", 10000);
+      const kept = res.failed.filter((x) => !res.done.includes(x.path)).length;
+      toast(`${kept ? `${kept} not moved. ` : ""}${f.path.split("/").pop()}: ${f.error}`, "error", 12000);
     }
     // The new place first, so Silo can recognise the files as moved.
     if (res.done.length) rescanAfterChange(to, from);
@@ -577,6 +580,46 @@ async function moveSelected() {
   } finally {
     await reloadAfter(from);
   }
+}
+
+// ── progress of a move to another share ───────────────────────────────────
+
+const transferRate = { at: 0, done: 0, perSecond: 0 };
+
+function formatTime(seconds) {
+  if (seconds < 60) return "less than a minute left";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `about ${minutes} minute${minutes === 1 ? "" : "s"} left`;
+  return `about ${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
+}
+
+function showTransfer(p) {
+  $("transfer").hidden = !p;
+  if (!p) {
+    Object.assign(transferRate, { at: 0, done: 0, perSecond: 0 });
+    $("transfer-cancel").disabled = false;
+    return;
+  }
+  const now = performance.now();
+  if (!transferRate.at || p.done < transferRate.done) Object.assign(transferRate, { at: now, done: p.done });
+  else if (now - transferRate.at >= 1500) {
+    const speed = ((p.done - transferRate.done) * 1000) / (now - transferRate.at);
+    transferRate.perSecond = transferRate.perSecond ? transferRate.perSecond * 0.8 + speed * 0.2 : speed;
+    Object.assign(transferRate, { at: now, done: p.done });
+  }
+  const rate = transferRate.perSecond;
+  const bar = $("transfer-bar");
+  if (p.total) bar.value = Math.min(1, p.done / p.total);
+  else bar.removeAttribute("value");
+  $("transfer-text").textContent = $("transfer-cancel").disabled
+    ? "Stopping…"
+    : !p.item
+      ? `Getting ready to move ${p.count} item${p.count === 1 ? "" : "s"}…`
+      : [
+          `Moving ${p.count > 1 ? `${p.item} of ${p.count}: ` : ""}${p.name}`,
+          `${formatSize(p.done)} of ${formatSize(p.total)}`,
+          ...(rate > 0 ? [`${formatSize(rate)}/s`, formatTime((p.total - p.done) / rate)] : []),
+        ].join("  ·  ");
 }
 
 /** Shows a folder's new contents after a change, unless another one was opened meanwhile. */
@@ -806,6 +849,8 @@ async function connectNas(event) {
 
 // ── Zephyr's folder browser ───────────────────────────────────────────────
 
+const shareOf = (loc) => (/^smb:\/\/[^/]+\/[^/]+/i.exec(loc)?.[0] || "local").toLowerCase();
+
 function browseFolder(start, { title = "Choose a Folder", ok = "Use This Folder", moving = [] } = {}) {
   return new Promise((resolve) => {
     const dlg = $("browse-dialog");
@@ -818,6 +863,11 @@ function browseFolder(start, { title = "Choose a Folder", ok = "Use This Folder"
     const show = async (loc) => {
       const mine = ++request;
       const list = $("browse-list");
+      const far = moving.length > 0 && shareOf(loc) !== shareOf(moving[0]);
+      $("browse-note").hidden = !far;
+      $("browse-note").textContent =
+        "This is another share, so the files are copied there first and then removed here. Large files take a while. " +
+        "If the recycle bin is on for the old share, the NAS keeps the originals in it until you empty it.";
       // Nothing can be picked until the folder shown is the folder used.
       current = null;
       $("browse-ok").disabled = $("browse-new").disabled = $("browse-up").disabled = true;
@@ -857,12 +907,7 @@ function browseFolder(start, { title = "Choose a Folder", ok = "Use This Folder"
 
     const places = $("browse-places");
     places.replaceChildren();
-    let shortcuts = [...state.places.nas, ...state.places.mounts];
-    if (moving.length) {
-      // Moves stay on one share or on this computer, so only offer those.
-      const share = (loc) => (/^smb:\/\/[^/]+\/[^/]+/i.exec(loc)?.[0] || "local").toLowerCase();
-      shortcuts = [...state.places.libraries, ...shortcuts].filter((p) => share(p.location) === share(moving[0]));
-    }
+    const shortcuts = [...(moving.length ? state.places.libraries : []), ...state.places.nas, ...state.places.mounts];
     for (const p of shortcuts) {
       const chip = document.createElement("button");
       chip.type = "button";
@@ -1011,6 +1056,13 @@ async function reveal(r) {
   setContext(`Files for ${r.title || "this title"}`);
   document.querySelector("tr.selected")?.scrollIntoView({ block: "center" });
 }
+
+api?.onProgress?.(showTransfer);
+$("transfer-cancel").addEventListener("click", () => {
+  $("transfer-cancel").disabled = true;
+  $("transfer-text").textContent = "Stopping…";
+  api.cancelMove();
+});
 
 // ── Select menu: by type, by name pattern, invert ─────────────────────────
 

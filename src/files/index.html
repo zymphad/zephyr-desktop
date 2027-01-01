@@ -175,6 +175,12 @@
       </aside>
     </main>
 
+    <div id="transfer" class="transfer" role="status" hidden>
+      <span id="transfer-text" class="transfer-text"></span>
+      <progress id="transfer-bar" max="1" aria-label="Move progress"></progress>
+      <button id="transfer-cancel" class="btn small" type="button">Cancel</button>
+    </div>
+
     <footer id="actionbar" class="actionbar" hidden>
       <span id="selection-count"></span>
       <div class="spacer"></div>
@@ -242,6 +248,7 @@
         <div class="browse-places" id="browse-places"></div>
         <div class="browse-path"><button id="browse-up" class="btn icon small" type="button" aria-label="Up">↑</button><code id="browse-path"></code><button id="browse-new" class="btn small" type="button">New Folder</button></div>
         <ul id="browse-list" class="browse-list"></ul>
+        <p id="browse-note" class="hint" hidden></p>
         <menu>
           <button value="cancel" class="btn" type="submit">Cancel</button>
           <button id="browse-ok" value="ok" class="btn primary" type="submit">Use This Folder</button>

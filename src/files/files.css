@@ -142,6 +142,12 @@ dialog label:not(.toggle) { display: grid; gap: 0.3rem; font-weight: 600; margin
 dialog input[type="text"], dialog input[type="password"] { width: 100%; }
 details { margin-top: 0.8rem; color: var(--muted); }
 summary { cursor: pointer; }
+/* A move to another share */
+.transfer { display: flex; align-items: center; gap: 0.9rem; padding: 0.6rem 1rem; border-top: 1px solid var(--border); background: var(--card); }
+.transfer[hidden] { display: none; }
+.transfer-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.transfer progress { width: 16rem; height: 0.45rem; accent-color: var(--silo-blue); }
+
 .browse { width: min(46rem, 94vw); }
 .browse-places { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.6rem 0; }
 .browse-path { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }

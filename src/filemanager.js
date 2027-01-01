@@ -8,7 +8,7 @@
 // Silo server can only ask to open a title's files ("Open File Source").
 "use strict";
 
-const { WebContentsView, ipcMain, net, safeStorage } = require("electron");
+const { WebContentsView, ipcMain, net, powerSaveBlocker, safeStorage } = require("electron");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const posix = path.posix;
@@ -333,15 +333,77 @@ function register({ store, getServer, getWindow, background, preload, onPage }) 
     }),
   );
 
+  /** @type {AbortController | null} The move to another share or disk that is running. */
+  let transfer = null;
+
+  function report(progress) {
+    if (view && !view.webContents.isDestroyed()) view.webContents.send("files:progress", progress);
+  }
+
   // Never overwrites: an item whose name is taken at the destination stays put.
+  // `done` and `failed` list the items, `cancelled` is true when it was stopped.
   ipcMain.handle(
     "files:move",
     guard(async (_event, locs, toDir) => {
       toDir = location(toDir);
       if (!(await files.isDir(toDir))) throw new Error("The destination folder isn't there any more.");
-      return each(locs, (l) => files.moveOne(l, toDir));
+      const near = [];
+      const far = [];
+      for (const loc of locs.map(location)) ((await files.samePlace(loc, toDir)) ? near : far).push(loc);
+      if (far.length && transfer) throw new Error("Another move is still running. Wait until it's done, or cancel it.");
+      const result = await each(near, (l) => files.moveOne(l, toDir));
+      if (far.length) await moveFar(far, toDir, result);
+      return result;
     }),
   );
+
+  async function moveFar(locs, toDir, result) {
+    transfer = new AbortController();
+    const { signal } = transfer;
+    const progress = { count: locs.length, to: toDir, name: "", item: 0, done: 0, total: 0 };
+    const timer = setInterval(() => report(progress), 500);
+    const asleep = powerSaveBlocker.start("prevent-app-suspension");
+    try {
+      report(progress);
+      const entries = new Map();
+      for (const dir of new Set(locs.map(storage.dirname))) for (const e of await files.list(dir)) entries.set(e.path, e);
+      const items = [];
+      for (const from of locs) {
+        const entry = entries.get(from);
+        if (entry) items.push({ from, entry });
+        else result.failed.push({ path: from, error: "It isn't there any more." });
+      }
+      const plan = await files.transfer.plan(items, signal);
+      result.failed.push(...plan.failed);
+      progress.total = plan.bytes;
+      for (const item of plan.ready) {
+        if (signal.aborted) break;
+        progress.item++;
+        progress.name = storage.basename(item.from);
+        const before = progress.done;
+        try {
+          const { note } = await files.transfer.move(item, toDir, (n) => (progress.done += n), signal);
+          result.done.push(item.from);
+          if (note) result.failed.push({ path: item.from, error: note });
+        } catch (err) {
+          // What is skipped no longer counts.
+          progress.total -= item.tree.bytes;
+          progress.done = before;
+          if (!err.cancelled || err.message !== "Cancelled.") result.failed.push({ path: item.from, error: err.message });
+        }
+      }
+    } catch (err) {
+      if (!err.cancelled) throw err;
+    } finally {
+      result.cancelled = signal.aborted;
+      clearInterval(timer);
+      powerSaveBlocker.stop(asleep);
+      transfer = null;
+      report(null);
+    }
+  }
+
+  ipcMain.handle("files:cancelMove", guard(() => transfer?.abort()));
 
   // Never overwrites anything. Names that another file in the batch still has,
   // as in the swap "b → a, a → b", are freed first through temporary names.
@@ -603,6 +665,12 @@ function register({ store, getServer, getWindow, background, preload, onPage }) 
     close,
     toggle: () => (visible ? close() : open()),
     isOpen: () => visible,
+    /** Whether files are being copied to another share, and stopping that. */
+    isMoving: () => !!transfer,
+    async stopMoving() {
+      transfer?.abort();
+      for (let i = 0; transfer && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+    },
     dispose: () => files.closeAll(),
   };
 }

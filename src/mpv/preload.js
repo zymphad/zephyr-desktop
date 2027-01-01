@@ -741,6 +741,9 @@ function installMpvElement(bridge) {
     }
   }
 
+  // mpv has no picture in picture, so Silo leaves it out of the More menu.
+  Object.defineProperty(Document.prototype, "pictureInPictureEnabled", { configurable: true, get: () => false });
+
   const SESSION_EVENTS = new Set(["play", "playing", "pause", "seeked", "ratechange", "durationchange", "ended", "error"]);
   const PROPERTIES = [
     "src", "currentSrc", "currentTime", "duration", "paused", "ended", "seeking", "readyState", "networkState",
